@@ -12,12 +12,6 @@ import (
 // within a minute even if no query fails.
 const gpuRefresh = time.Minute
 
-// reasoned is an error whose text is shown as is: why a source is not
-// there at all (no driver, not an Intel processor).
-type reasoned string
-
-func (r reasoned) Error() string { return string(r) }
-
 // Sources reads every figure. Read and Close are for one goroutine.
 type Sources struct {
 	cpuTemp, gpuTemp, cpuFreq *supervisor

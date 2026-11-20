@@ -2,6 +2,7 @@ package history
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -19,6 +20,9 @@ const (
 
 // Periods lists every period.
 var Periods = []Period{ByDay, ByWeek, ByMonth, ByQuarter, ByYear}
+
+// Valid reports whether p is one of Periods.
+func (p Period) Valid() bool { return slices.Contains(Periods, p) }
 
 // Name is the period's name in the window.
 func (p Period) Name() string {

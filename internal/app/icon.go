@@ -17,9 +17,10 @@ var (
 // for every call and does not free it.
 var icons sync.Map
 
-// appIcon is the app's mark at size pixels, as PNG: an up and a down
-// arrow, white on a blue rounded tile.
-func appIcon(size int) []byte {
+// AppIcon is the app's mark at size pixels, as PNG: an up and a down
+// arrow, white on a blue rounded tile. The executable's icon is drawn from
+// it too (tools/icon).
+func AppIcon(size int) []byte {
 	if b, ok := icons.Load(size); ok {
 		return b.([]byte)
 	}
@@ -27,9 +28,6 @@ func appIcon(size int) []byte {
 	icons.Store(size, b)
 	return b
 }
-
-// AppIconPNG is the app's mark at size pixels, for the executable's icon.
-func AppIconPNG(size int) []byte { return appIcon(size) }
 
 func drawIcon(size int) []byte {
 	img := ui.Render(func(c *ui.Context) {

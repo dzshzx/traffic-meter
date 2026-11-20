@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/traffic-meter/internal/history"
@@ -47,5 +48,16 @@ func TestLoadDropsWhatItDoesNotKnow(t *testing.T) {
 	}
 	if got := Load(path); !reflect.DeepEqual(got, Default()) {
 		t.Fatalf("broken file: %+v", got)
+	}
+}
+
+func TestToggleLeavesCopiesAlone(t *testing.T) {
+	s := Default()
+	before := slices.Clone(s.Items)
+	c := s
+	c.Toggle(strip.Up)
+	c.Toggle(strip.Today)
+	if !slices.Equal(s.Items, before) || c.Shows(strip.Up) || !c.Shows(strip.Today) {
+		t.Fatalf("original %v, copy %v", s.Items, c.Items)
 	}
 }

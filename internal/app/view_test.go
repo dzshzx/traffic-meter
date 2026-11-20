@@ -65,15 +65,15 @@ func TestTooltip(t *testing.T) {
 }
 
 func TestAppIcon(t *testing.T) {
-	b := appIcon(64)
+	b := AppIcon(64)
 	if len(b) < 100 || string(b[1:4]) != "PNG" {
 		t.Fatalf("icon %d bytes", len(b))
 	}
-	if &appIcon(64)[0] != &b[0] {
+	if &AppIcon(64)[0] != &b[0] {
 		t.Fatal("icon drawn twice")
 	}
 	if dir := os.Getenv("TRAFFICMETER_PREVIEW_DIR"); dir != "" {
-		if err := os.WriteFile(filepath.Join(dir, "icon.png"), appIcon(256), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "icon.png"), AppIcon(256), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

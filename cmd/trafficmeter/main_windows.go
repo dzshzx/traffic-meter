@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -34,9 +35,7 @@ func run(args []string) int {
 	case cmdUninstall:
 		err = uninstall()
 	case cmdQuit:
-		if !winapp.RequestQuit(10 * time.Second) {
-			err = fmt.Errorf("正在运行的 Traffic Meter 没有退出")
-		}
+		err = stopRunning()
 	case cmdImport:
 		err = importHistory(r.path)
 	case cmdProbe:
@@ -57,7 +56,7 @@ func run(args []string) int {
 func runGUI(r route) int {
 	elevated := winapp.IsElevated()
 	if !elevated && !r.noElevate && sensors.PawnIOInstalled() {
-		if winapp.Elevate([]string{"--no-elevate"}) {
+		if winapp.Elevate(noElevateArg) {
 			return 0
 		}
 	}
@@ -70,18 +69,33 @@ func runGUI(r route) int {
 		return 0
 	}
 	defer inst.Close()
-	return app.Run(app.Options{Elevated: elevated, Instance: inst})
+	return app.Run(inst)
+}
+
+// stopRunning asks a running instance to quit and waits for it to go.
+func stopRunning() error {
+	if !winapp.RequestQuit(15 * time.Second) {
+		return errors.New("正在运行的 Traffic Meter 没有退出")
+	}
+	return nil
+}
+
+// stopForChange is the start of the sign-in changes: they need an elevated
+// process, and the running instance must quit first, as its copy may be
+// replaced. A process that is not elevated stops nothing.
+func stopForChange() error {
+	if !winapp.IsElevated() {
+		return autostart.ErrNotElevated
+	}
+	return stopRunning()
 }
 
 // install puts the protected copy in place and registers the sign-in
 // task, then starts the copy through the task, after a running instance
 // has quit.
 func install() error {
-	if !winapp.IsElevated() {
-		return autostart.ErrNotElevated
-	}
-	if !winapp.RequestQuit(15 * time.Second) {
-		return fmt.Errorf("正在运行的 Traffic Meter 没有退出")
+	if err := stopForChange(); err != nil {
+		return err
 	}
 	if err := autostart.Enable(); err != nil {
 		return err
@@ -90,11 +104,8 @@ func install() error {
 }
 
 func uninstall() error {
-	if !winapp.IsElevated() {
-		return autostart.ErrNotElevated
-	}
-	if !winapp.RequestQuit(15 * time.Second) {
-		return fmt.Errorf("正在运行的 Traffic Meter 没有退出")
+	if err := stopForChange(); err != nil {
+		return err
 	}
 	return autostart.Disable()
 }

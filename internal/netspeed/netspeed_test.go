@@ -39,9 +39,12 @@ func TestSelectPicksTheBusiestConnectedInterface(t *testing.T) {
 
 func TestConnectionsListsCandidatesBusiestFirst(t *testing.T) {
 	rs := append(rows(10, 10), Interface{LUID: 6, Description: "WAN Miniport (IP)", Type: 6, Up: true})
-	got := Connections(rs)
+	got := Connections(rs, "")
 	if len(got) != 2 || got[0].LUID != 3 || got[1].LUID != 4 {
 		t.Fatalf("got %+v", got)
+	}
+	if got := Connections(rs, "WAN Miniport (IP)"); len(got) != 3 || got[2].LUID != 6 {
+		t.Fatalf("the chosen idle connection: %+v", got)
 	}
 }
 

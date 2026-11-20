@@ -3,12 +3,11 @@
 package app
 
 import (
-	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/dzshzx/traffic-meter/internal/autostart"
 	"github.com/dzshzx/traffic-meter/internal/strip"
+	"github.com/dzshzx/traffic-meter/internal/winapp"
 	"github.com/egoist/mygo"
 )
 
@@ -41,12 +40,10 @@ func (a *app) menuItems() []*mygo.MenuItem {
 func (a *app) itemMenu() []*mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, it := range strip.Order {
-		it := it
 		items = append(items, &mygo.MenuItem{
 			Label: it.Name(), Type: mygo.MenuItemCheckbox, Checked: a.settings.Shows(it),
 			Click: click(func() {
 				s := a.settings
-				s.Items = append([]strip.Item(nil), s.Items...)
 				s.Toggle(it)
 				a.setSettings(s)
 			}),
@@ -60,12 +57,11 @@ func (a *app) itemMenu() []*mygo.MenuItem {
 func (a *app) connectionMenu() []*mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, c := range connectionChoices(a.last, a.settings.Connection) {
-		desc := c.desc
 		items = append(items, &mygo.MenuItem{
 			Label: c.label, Type: mygo.MenuItemRadio, Checked: c.checked,
 			Click: click(func() {
 				s := a.settings
-				s.Connection = desc
+				s.Connection = c.desc
 				a.setSettings(s)
 			}),
 		})
@@ -87,7 +83,7 @@ func (a *app) refreshAutostart() {
 func (a *app) autostartItem() *mygo.MenuItem {
 	on := a.autostartOn
 	item := &mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: on}
-	if !a.opts.Elevated {
+	if !winapp.IsElevated() {
 		item.Label += "（需以管理员身份运行本程序）"
 		item.Disabled = true
 		return item
@@ -115,9 +111,7 @@ func (a *app) autostartItem() *mygo.MenuItem {
 func (a *app) importDialog() {
 	start := TrafficMonitorHistory()
 	if start == "" {
-		if base, err := os.UserConfigDir(); err == nil {
-			start = filepath.Join(base, "TrafficMonitor")
-		}
+		start = trafficMonitorDir()
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:       "选择 TrafficMonitor 的 history_traffic.dat",
@@ -127,13 +121,11 @@ func (a *app) importDialog() {
 	if err != nil || len(paths) == 0 {
 		return
 	}
-	r, err := importInto(a.store, paths[0])
+	r, err := a.importFrom(paths[0], "")
 	if err != nil {
 		a.message(mygo.MessageError, "导入失败", err.Error())
 		return
 	}
-	a.save()
-	a.log.add("已从 " + paths[0] + " 导入 TrafficMonitor 历史流量：" + describeMerge(r))
 	a.message(mygo.MessageInfo, "导入完成", describeMerge(r)+"。\n同一天两边都有记录时取较大的一方，重复导入不会多算。")
 	if a.history != nil {
 		a.history.refresh()
@@ -141,7 +133,7 @@ func (a *app) importDialog() {
 }
 
 func (a *app) openDataFolder() {
-	_ = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), filepath.Dir(a.paths.History)).Start()
+	_ = mygo.Shell.OpenPath(filepath.Dir(a.paths.History))
 }
 
 func (a *app) message(kind mygo.MessageType, title, text string) {

@@ -34,17 +34,14 @@ import (
 // cut loses at most this much of it.
 const saveEvery = 30 * time.Second
 
-// Options are what the command line and the elevation decision gave.
-type Options struct {
-	Elevated bool
-	Instance *winapp.Instance
-}
-
 type app struct {
-	opts  Options
 	paths Paths
 	log   *eventLog
 	store *history.Store
+	// saveMu keeps the capture's periodic save and the one at quit apart;
+	// savedVersion is the store's version the file holds.
+	saveMu       sync.Mutex
+	savedVersion uint64
 
 	// connection is the counted connection the capture reads; the main
 	// thread writes it with the settings.
@@ -57,6 +54,7 @@ type app struct {
 	host     *strip.Host
 	tray     *mygo.Tray
 	last     snapshot
+	trayText string
 	history  *historyWindow
 	// autostartOn is the sign-in switch as last read.
 	autostartOn bool
@@ -64,18 +62,18 @@ type app struct {
 	stopOnce    sync.Once
 }
 
-// Run shows the meter until the user quits and returns the exit code.
-func Run(o Options) int {
+// Run shows the meter until the user quits, or inst is asked to quit, and
+// returns the exit code.
+func Run(inst *winapp.Instance) int {
 	paths := DefaultPaths()
 	a := &app{
-		opts:     o,
 		paths:    paths,
 		log:      openEventLog(paths.Log),
 		settings: settings.Load(paths.Settings),
 		done:     make(chan struct{}),
 	}
 	a.connection = a.settings.Connection
-	a.store = a.loadHistory()
+	a.loadHistory()
 	// The CPU renderer: the strip and the history window are small, and
 	// a Direct3D device would keep tens of megabytes of driver memory.
 	_ = os.Setenv("MYGO_GPU", "0")
@@ -83,9 +81,7 @@ func Run(o Options) int {
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.stop() })
 	mygo.App.WhenReady(a.start)
-	if o.Instance != nil {
-		o.Instance.OnQuitRequest(func() { mygo.RunOnMain(mygo.App.Quit) })
-	}
+	inst.OnQuitRequest(func() { mygo.RunOnMain(mygo.App.Quit) })
 	code := 0
 	if err := mygo.App.Run(); err != nil {
 		a.log.add("界面启动失败：" + err.Error())
@@ -100,13 +96,13 @@ func (a *app) start() {
 		DoubleClick: openTaskManager,
 		RightClick:  func() { mygo.RunOnMain(a.popupMenu) },
 	})
-	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "traffic-meter", Icon: appIcon(64), ToolTip: "Traffic Meter"})
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "traffic-meter", Icon: AppIcon(64), ToolTip: "Traffic Meter"})
 	if err == nil {
 		a.tray = tray
 		tray.OnClick(a.showHistory)
 		tray.OnRightClick(a.popupMenu)
 	}
-	a.log.add("启动" + map[bool]string{true: "（管理员）", false: ""}[a.opts.Elevated])
+	a.log.add("启动" + map[bool]string{true: "（管理员）", false: ""}[winapp.IsElevated()])
 	a.refreshAutostart()
 	go a.capture()
 }
@@ -122,28 +118,45 @@ func (a *app) stop() {
 	})
 }
 
-// capture reads the counters and sensors once a second until the app
-// quits, and hands each reading to the main thread.
+// sampler reads the counters and the sensors: the GUI's capture and the
+// commands that report without it read through one.
+type sampler struct {
+	sources *sensors.Sources
+	meter   netspeed.Meter
+}
+
+func newSampler() *sampler { return &sampler{sources: sensors.New()} }
+
+func (p *sampler) close() { p.sources.Close() }
+
+// read takes a snapshot at now, counting the connection want, and adds
+// what it moved to today's traffic in store.
+func (p *sampler) read(now time.Time, want string, store *history.Store) snapshot {
+	var s snapshot
+	if rows, err := netspeed.ReadTable(); err == nil {
+		s.net = p.meter.Update(rows, want, now)
+		s.conns = netspeed.Connections(rows, want)
+	}
+	today := history.DateOf(now)
+	if s.net.OK {
+		store.Add(today, s.net.Sent, s.net.Received)
+	}
+	s.today = store.Get(today)
+	s.hw = p.sources.Read(now)
+	return s
+}
+
+// capture reads once a second until the app quits, and hands each
+// snapshot to the main thread.
 func (a *app) capture() {
-	sources := sensors.New()
-	defer sources.Close()
-	var meter netspeed.Meter
+	p := newSampler()
+	defer p.close()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	lastSave := time.Now()
 	for {
 		now := time.Now()
-		s := snapshot{}
-		if rows, err := netspeed.ReadTable(); err == nil {
-			s.net = meter.Update(rows, a.countedConnection(), now)
-			s.conns = netspeed.Connections(rows)
-		}
-		today := history.DateOf(now)
-		if s.net.OK {
-			a.store.Add(today, s.net.Sent, s.net.Received)
-		}
-		s.today = a.store.Get(today)
-		s.hw = sources.Read(now)
+		s := p.read(now, a.countedConnection(), a.store)
 		look, ok := strip.Taskbar()
 		mygo.RunOnMain(func() { a.present(s, look, ok) })
 		if now.Sub(lastSave) >= saveEvery {
@@ -168,12 +181,14 @@ func (a *app) countedConnection() string {
 // thread only.
 func (a *app) present(s snapshot, look strip.Look, ok bool) {
 	a.last = s
+	v := values(s)
 	if ok && a.host != nil {
-		cells := strip.Cells(a.settings.Items, values(s), s.hw.MemTotal)
-		a.host.Show(a.painter.Draw(cells, look), tooltip(s))
+		a.host.Show(a.painter.Draw(strip.Cells(a.settings.Items, v, s.hw.MemTotal), look), tooltip(s))
 	}
-	if a.tray != nil {
-		a.tray.SetToolTip(trayTip(s))
+	// Each change is a message to Explorer: send only a new text.
+	if tip := trayTip(v); a.tray != nil && tip != a.trayText {
+		a.tray.SetToolTip(tip)
+		a.trayText = tip
 	}
 	if a.history != nil {
 		a.history.refresh()
@@ -182,25 +197,30 @@ func (a *app) present(s snapshot, look strip.Look, ok bool) {
 
 // trayTip is the tray icon's tooltip, which Windows cuts at 127
 // characters: the speeds and today's traffic.
-func trayTip(s snapshot) string {
-	v := values(s)
+func trayTip(v map[strip.Item]string) string {
 	return "Traffic Meter\n上传 " + v[strip.Up] + "　下载 " + v[strip.Down] + "\n今日 " + v[strip.Today]
 }
 
+// save writes the history when it changed since the last save.
 func (a *app) save() {
-	if err := os.MkdirAll(filepath.Dir(a.paths.History), 0o755); err != nil {
-		a.log.add("保存历史流量失败：" + err.Error())
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	v := a.store.Version()
+	if v == a.savedVersion {
 		return
 	}
 	if err := history.Save(a.paths.History, a.store); err != nil {
 		a.log.add("保存历史流量失败：" + err.Error())
+		return
 	}
+	a.savedVersion = v
 }
 
 // loadHistory reads the history file. On the first start, with no file
 // yet, it imports TrafficMonitor's history when that is there.
-func (a *app) loadHistory() *history.Store {
+func (a *app) loadHistory() {
 	s, src, err := history.Load(a.paths.History, time.Now())
+	a.store = s
 	switch {
 	case err != nil:
 		a.log.add("历史流量文件读不出，已另存为 .broken-* 并从空记录开始：" + err.Error())
@@ -208,17 +228,23 @@ func (a *app) loadHistory() *history.Store {
 		a.log.add("历史流量文件缺失或损坏，已从 .bak 备份恢复")
 	case src == history.Empty:
 		if path := TrafficMonitorHistory(); path != "" {
-			if r, err := importInto(s, path); err == nil {
-				a.log.add("首次启动，已从 " + path + " 导入 TrafficMonitor 历史流量：" + describeMerge(r))
-				if err := history.Save(a.paths.History, s); err != nil {
-					a.log.add("保存历史流量失败：" + err.Error())
-				}
-			} else {
+			if _, err := a.importFrom(path, "首次启动，"); err != nil {
 				a.log.add("导入 TrafficMonitor 历史流量失败：" + err.Error())
 			}
 		}
 	}
-	return s
+}
+
+// importFrom merges TrafficMonitor's history file at path, saves the
+// history and logs it, why first.
+func (a *app) importFrom(path, why string) (history.MergeResult, error) {
+	r, err := importInto(a.store, path)
+	if err != nil {
+		return r, err
+	}
+	a.save()
+	a.log.add(why + importedEvent(path, r))
+	return r, nil
 }
 
 func (a *app) setSettings(s settings.Settings) {
@@ -249,7 +275,11 @@ func (a *app) historyClosed() {
 
 // openTaskManager is the strip's double click, as TrafficMonitor's was set.
 func openTaskManager() {
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "Taskmgr.exe"))
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(filepath.Join(dir, "Taskmgr.exe"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	_ = cmd.Start()
 }

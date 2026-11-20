@@ -3,7 +3,11 @@
 // window inside the taskbar that shows the drawing (host_windows.go).
 package strip
 
-import "github.com/dzshzx/traffic-meter/internal/format"
+import (
+	"slices"
+
+	"github.com/dzshzx/traffic-meter/internal/format"
+)
 
 // Item is one figure the strip can show.
 type Item string
@@ -27,64 +31,35 @@ var Order = []Item{Up, Down, CPUUsage, CPUTemp, GPUTemp, Memory, CPUFreq, Today}
 // Default is what a new installation shows.
 var Default = []Item{Up, Down, CPUTemp, GPUTemp, Memory, CPUFreq}
 
+// itemInfo is how an item reads: its name in the menu, the text before its
+// value, and the widest value it is laid out for, so that the strip keeps
+// its width as the figures change.
+type itemInfo struct{ name, label, sample string }
+
+var info = map[Item]itemInfo{
+	Up:       {"上传速度", "", "888.M/s"},
+	Down:     {"下载速度", "", "888.M/s"},
+	CPUUsage: {"CPU 使用率", "CPU:", "100%"},
+	CPUTemp:  {"CPU 温度", "CPU: ", "99°C"},
+	GPUTemp:  {"显卡温度", "显卡: ", "99°C"},
+	// Memory's sample is the whole memory, in Cells.
+	Memory:  {"内存已用", "内存:", ""},
+	CPUFreq: {"CPU 频率", "CPU: ", "1.00GHz"},
+	Today:   {"今日流量", "总流量: ", "999.99MB"},
+}
+
 // Name is the item's name in the menu.
 func (i Item) Name() string {
-	switch i {
-	case Up:
-		return "上传速度"
-	case Down:
-		return "下载速度"
-	case CPUUsage:
-		return "CPU 使用率"
-	case CPUTemp:
-		return "CPU 温度"
-	case GPUTemp:
-		return "显卡温度"
-	case Memory:
-		return "内存已用"
-	case CPUFreq:
-		return "CPU 频率"
-	case Today:
-		return "今日流量"
+	if in, ok := info[i]; ok {
+		return in.name
 	}
 	return string(i)
 }
 
-// label is the text before the item's value.
-func (i Item) label() string {
-	switch i {
-	case CPUUsage:
-		return "CPU:"
-	case CPUTemp, CPUFreq:
-		return "CPU: "
-	case GPUTemp:
-		return "显卡: "
-	case Memory:
-		return "内存:"
-	case Today:
-		return "总流量: "
-	}
-	return ""
-}
-
-// sample is the widest value the item is laid out for, so that the strip
-// keeps its width as the figures change. Memory is as wide as all of it.
-func (i Item) sample(memTotal uint64) string {
-	switch i {
-	case Up, Down:
-		return "888.M/s"
-	case CPUUsage:
-		return "100%"
-	case CPUTemp, GPUTemp:
-		return "99°C"
-	case Memory:
-		return format.Size(memTotal)
-	case CPUFreq:
-		return "1.00GHz"
-	case Today:
-		return "999.99MB"
-	}
-	return ""
+// Valid reports whether i names an item.
+func (i Item) Valid() bool {
+	_, ok := info[i]
+	return ok
 }
 
 // Cell is one shown item: its label, its value and the value it is laid
@@ -96,30 +71,20 @@ type Cell struct {
 // Cells lists the shown items in the strip's order, with the values given;
 // an item without a value reads as missing.
 func Cells(shown []Item, values map[Item]string, memTotal uint64) []Cell {
-	on := map[Item]bool{}
-	for _, i := range shown {
-		on[i] = true
-	}
 	var cells []Cell
 	for _, i := range Order {
-		if !on[i] {
+		if !slices.Contains(shown, i) {
 			continue
 		}
 		v, ok := values[i]
 		if !ok {
 			v = format.Missing
 		}
-		cells = append(cells, Cell{Label: i.label(), Value: v, Sample: i.sample(memTotal)})
+		in := info[i]
+		if i == Memory {
+			in.sample = format.Size(memTotal)
+		}
+		cells = append(cells, Cell{Label: in.label, Value: v, Sample: in.sample})
 	}
 	return cells
-}
-
-// Valid reports whether s names an item.
-func Valid(s string) bool {
-	for _, i := range Order {
-		if string(i) == s {
-			return true
-		}
-	}
-	return false
 }

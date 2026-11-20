@@ -3,7 +3,6 @@ package history
 import (
 	"bufio"
 	"io"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,33 +16,18 @@ import (
 // counts as received. Lines too short, with an impossible date or with no
 // traffic are skipped, and days that appear twice are added up.
 func ReadTrafficMonitor(r io.Reader) ([]Day, error) {
-	byDate := map[Date]Day{}
+	s := New()
 	sc := bufio.NewScanner(r)
-	first := true
+	sc.Scan()
 	for sc.Scan() {
-		if first {
-			first = false
-			continue
+		if d, ok := parseTrafficMonitorLine(strings.TrimRight(sc.Text(), "\r")); ok {
+			s.Add(d.Date, d.Up, d.Down)
 		}
-		d, ok := parseTrafficMonitorLine(strings.TrimRight(sc.Text(), "\r"))
-		if !ok {
-			continue
-		}
-		have := byDate[d.Date]
-		have.Date = d.Date
-		have.Up += d.Up
-		have.Down += d.Down
-		byDate[d.Date] = have
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
-	days := make([]Day, 0, len(byDate))
-	for _, d := range byDate {
-		days = append(days, d)
-	}
-	sort.Slice(days, func(i, j int) bool { return days[i].Date.Before(days[j].Date) })
-	return days, nil
+	return s.Days(), nil
 }
 
 func parseTrafficMonitorLine(line string) (Day, bool) {

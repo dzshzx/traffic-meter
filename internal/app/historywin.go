@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/dzshzx/traffic-meter/internal/format"
 	"github.com/dzshzx/traffic-meter/internal/history"
@@ -26,7 +27,7 @@ type historyWindow struct {
 }
 
 func newHistoryWindow(a *app) *historyWindow {
-	h := &historyWindow{a: a, period: int(a.settings.Period)}
+	h := &historyWindow{a: a, period: slices.Index(history.Periods, a.settings.Period)}
 	h.recompute()
 	h.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "历史流量 - Traffic Meter",
@@ -35,7 +36,7 @@ func newHistoryWindow(a *app) *historyWindow {
 		Height:         560,
 		UseContentSize: true,
 	})
-	_ = h.win.SetIcon(appIcon(256))
+	_ = h.win.SetIcon(AppIcon(256))
 	h.win.OnClose(func(*mygo.CloseEvent) { a.historyClosed() })
 	return h
 }

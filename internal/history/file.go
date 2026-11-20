@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/traffic-meter/internal/atomicfile"
 )
 
 // header is the first line of the app's file. Each line after it is one
@@ -127,31 +129,9 @@ func loadFile(path string) (*Store, error) {
 	return Read(f)
 }
 
-// Save writes the store to path without ever leaving it half written: the
-// data goes to a temporary file that is flushed to disk, the current file
-// becomes the backup, and the temporary file takes its name. A crash at
+// Save writes the store to path without ever leaving it half written,
+// keeping the current file as the backup (package atomicfile): a crash at
 // any point leaves the file or its backup whole.
 func Save(path string, s *Store) error {
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	if err = s.Write(f); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if _, err := os.Stat(path); err == nil {
-		if err := os.Rename(path, BackupPath(path)); err != nil {
-			_ = os.Remove(tmp)
-			return err
-		}
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, BackupPath(path), s.Write)
 }

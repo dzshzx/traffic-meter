@@ -3,6 +3,7 @@
 package sensors
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,14 +26,15 @@ const (
 	msrTemperatureTarget = 0x1A2
 )
 
-const (
-	reasonNoPawnIO      = "未安装 PawnIO 驱动"
-	reasonNoPawnIOLib   = "PawnIO 安装目录缺少 PawnIOLib.dll"
-	reasonPawnIOLibLoad = "无法加载 PawnIOLib.dll"
-	reasonNotIntel      = "不是 Intel 处理器，读不了核心温度"
-	reasonNeedsAdmin    = "需要以管理员身份运行才能读 CPU 温度"
-	reasonNoTjMax       = "读不到 TjMax"
-	reasonNoValidCore   = "没有核心给出有效温度"
+// Why the CPU temperature is missing, as the tooltip says it.
+var (
+	errNoPawnIO      = errors.New("未安装 PawnIO 驱动")
+	errNoPawnIOLib   = errors.New("PawnIO 安装目录缺少 PawnIOLib.dll")
+	errPawnIOLibLoad = errors.New("无法加载 PawnIOLib.dll")
+	errNotIntel      = errors.New("不是 Intel 处理器，读不了核心温度")
+	errNeedsAdmin    = errors.New("需要以管理员身份运行才能读 CPU 温度")
+	errNoTjMax       = errors.New("读不到 TjMax")
+	errNoValidCore   = errors.New("没有核心给出有效温度")
 )
 
 // pawnIOUninstallKey is where PawnIO records its installation; its folder
@@ -44,14 +46,16 @@ const pawnIOUninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\
 const hresultAccessDenied = -2147024891
 
 var (
-	kernel32                             = windows.NewLazySystemDLL("kernel32.dll")
-	procGetLogicalProcessorInfoEx        = kernel32.NewProc("GetLogicalProcessorInformationEx")
-	procSetThreadGroupAffinity           = kernel32.NewProc("SetThreadGroupAffinity")
-	procGetSystemTimes                   = kernel32.NewProc("GetSystemTimes")
-	procGlobalMemoryStatusEx             = kernel32.NewProc("GlobalMemoryStatusEx")
-	readMSRFunction                      = []byte("ioctl_read_msr\x00")
-	relationProcessorCore         uint32 = 0
+	kernel32                      = windows.NewLazySystemDLL("kernel32.dll")
+	procGetLogicalProcessorInfoEx = kernel32.NewProc("GetLogicalProcessorInformationEx")
+	procSetThreadGroupAffinity    = kernel32.NewProc("SetThreadGroupAffinity")
+	procGetSystemTimes            = kernel32.NewProc("GetSystemTimes")
+	procGlobalMemoryStatusEx      = kernel32.NewProc("GlobalMemoryStatusEx")
+	readMSRFunction               = []byte("ioctl_read_msr\x00")
 )
+
+// relationProcessorCore is RelationProcessorCore.
+const relationProcessorCore uint32 = 0
 
 // groupAffinity is GROUP_AFFINITY.
 type groupAffinity struct {
@@ -70,7 +74,7 @@ type coreTempDevice struct {
 
 func openCoreTemp() (device, error) {
 	if !isIntel() {
-		return nil, reasoned(reasonNotIntel)
+		return nil, errNotIntel
 	}
 	lib, err := openPawnIOLib()
 	if err != nil {
@@ -83,7 +87,7 @@ func openCoreTemp() (device, error) {
 	var handle uintptr
 	if r, _, _ := lib.open.Call(uintptr(unsafe.Pointer(&handle))); int32(r) < 0 {
 		if int32(r) == hresultAccessDenied {
-			return nil, reasoned(reasonNeedsAdmin)
+			return nil, errNeedsAdmin
 		}
 		return nil, fmt.Errorf("pawnio_open 失败：0x%08X", uint32(r))
 	}
@@ -101,7 +105,7 @@ func openCoreTemp() (device, error) {
 	tj, ok := tjMax(raw)
 	if err != nil || !ok {
 		d.close()
-		return nil, reasoned(reasonNoTjMax)
+		return nil, errNoTjMax
 	}
 	d.tj = tj
 	return d, nil
@@ -127,7 +131,7 @@ func (d *coreTempDevice) read() (sample, error) {
 	case lastErr != nil:
 		return sample{}, lastErr
 	}
-	return sample{}, reasoned(reasonNoValidCore)
+	return sample{}, errNoValidCore
 }
 
 // readOn reads an MSR on one core: the thread is pinned to the core's
@@ -220,15 +224,15 @@ type pawnIOLib struct {
 func openPawnIOLib() (*pawnIOLib, error) {
 	dir, ok := pawnIOInstallDir()
 	if !ok {
-		return nil, reasoned(reasonNoPawnIO)
+		return nil, errNoPawnIO
 	}
 	path := filepath.Join(dir, "PawnIOLib.dll")
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return nil, reasoned(reasonNoPawnIOLib)
+		return nil, errNoPawnIOLib
 	}
 	dll, err := windows.LoadDLL(path)
 	if err != nil {
-		return nil, reasoned(reasonPawnIOLibLoad)
+		return nil, errPawnIOLibLoad
 	}
 	lib := &pawnIOLib{}
 	for _, p := range []struct {
@@ -236,7 +240,7 @@ func openPawnIOLib() (*pawnIOLib, error) {
 		name string
 	}{{&lib.open, "pawnio_open"}, {&lib.load, "pawnio_load"}, {&lib.execute, "pawnio_execute"}, {&lib.closeProc, "pawnio_close"}} {
 		if *p.proc, err = dll.FindProc(p.name); err != nil {
-			return nil, reasoned(reasonPawnIOLibLoad)
+			return nil, errPawnIOLibLoad
 		}
 	}
 	return lib, nil

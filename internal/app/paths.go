@@ -28,15 +28,25 @@ func DefaultPaths() Paths {
 	}
 }
 
-// TrafficMonitorHistory is TrafficMonitor's history file in the user's
-// application data, where an installed (not portable) TrafficMonitor
-// keeps it, or "" when there is none.
-func TrafficMonitorHistory() string {
+// trafficMonitorDir is TrafficMonitor's folder in the user's application
+// data, where an installed (not portable) TrafficMonitor keeps its files,
+// or "" when there is no such data folder.
+func trafficMonitorDir() string {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	path := filepath.Join(base, "TrafficMonitor", "history_traffic.dat")
+	return filepath.Join(base, "TrafficMonitor")
+}
+
+// TrafficMonitorHistory is TrafficMonitor's history file in its folder, or
+// "" when there is none.
+func TrafficMonitorHistory() string {
+	dir := trafficMonitorDir()
+	if dir == "" {
+		return ""
+	}
+	path := filepath.Join(dir, "history_traffic.dat")
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return ""
 	}

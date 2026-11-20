@@ -24,6 +24,11 @@ func importInto(s *history.Store, path string) (history.MergeResult, error) {
 	return s.Merge(days), nil
 }
 
+// importedEvent is the event log's line for an import.
+func importedEvent(path string, r history.MergeResult) string {
+	return "已从 " + path + " 导入 TrafficMonitor 历史流量：" + describeMerge(r)
+}
+
 // describeMerge says what an import changed.
 func describeMerge(r history.MergeResult) string {
 	return fmt.Sprintf("新增 %d 天，更新 %d 天，%d 天已有不变", r.Added, r.Raised, r.Kept)

@@ -8,7 +8,6 @@
 package history
 
 import (
-	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -39,12 +38,18 @@ func (d Date) Weekday() time.Weekday { return d.midnight().Weekday() }
 func (d Date) YearDay() int { return d.midnight().YearDay() }
 
 // Before reports whether d comes before o.
-func (d Date) Before(o Date) bool { return d.midnight().Before(o.midnight()) }
-
-// String is the date as the file writes it: 2026-11-20.
-func (d Date) String() string {
-	return fmt.Sprintf("%04d-%02d-%02d", d.Year, int(d.Month), d.Day)
+func (d Date) Before(o Date) bool {
+	if d.Year != o.Year {
+		return d.Year < o.Year
+	}
+	if d.Month != o.Month {
+		return d.Month < o.Month
+	}
+	return d.Day < o.Day
 }
+
+// String is the date as the file writes and reads it: 2026-11-20.
+func (d Date) String() string { return d.midnight().Format(time.DateOnly) }
 
 // valid reports whether d names a real day.
 func (d Date) valid() bool {
@@ -67,6 +72,9 @@ func (d Day) Total() uint64 { return d.Up + d.Down }
 type Store struct {
 	mu   sync.Mutex
 	days map[Date]Day
+	// version counts the changes, so that a saver can tell whether there
+	// is anything new to write.
+	version uint64
 }
 
 // New is an empty store.
@@ -84,6 +92,14 @@ func (s *Store) Add(date Date, up, down uint64) {
 	d.Up += up
 	d.Down += down
 	s.days[date] = d
+	s.version++
+}
+
+// Version changes whenever the store does.
+func (s *Store) Version() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.version
 }
 
 // Get is the traffic of date, zero when none was counted.
@@ -94,13 +110,6 @@ func (s *Store) Get(date Date) Day {
 		return d
 	}
 	return Day{Date: date}
-}
-
-// Len is the number of days with traffic.
-func (s *Store) Len() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.days)
 }
 
 // Days is every day with traffic, oldest first.
@@ -147,6 +156,9 @@ func (s *Store) Merge(days []Day) MergeResult {
 		default:
 			r.Kept++
 		}
+	}
+	if r.Added+r.Raised > 0 {
+		s.version++
 	}
 	return r
 }

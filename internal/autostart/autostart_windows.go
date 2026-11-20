@@ -13,16 +13,21 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dzshzx/traffic-meter/internal/atomicfile"
+	"github.com/dzshzx/traffic-meter/internal/winapp"
 )
 
 // ErrNotElevated is returned by the changes that only an elevated process
 // may make.
 var ErrNotElevated = errors.New("需要以管理员身份运行")
 
-// InstallPath is the protected copy the task runs.
+// InstallPath is the protected copy the task runs. The folder comes from
+// the system, not from the environment, which the user's own processes
+// can set for the elevated one.
 func InstallPath() string {
-	root := os.Getenv("ProgramFiles")
-	if root == "" {
+	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
 		root = `C:\Program Files`
 	}
 	return filepath.Join(root, FolderName, ExeName)
@@ -31,7 +36,7 @@ func InstallPath() string {
 // Enabled reports whether the user's task is registered and its copy is
 // in place.
 func Enabled() bool {
-	sid, err := userSID()
+	sid, err := winapp.UserSID()
 	if err != nil {
 		return false
 	}
@@ -44,14 +49,14 @@ func Enabled() bool {
 // Enable copies the running executable to InstallPath and registers the
 // task to run it at sign-in.
 func Enable() error {
-	if !elevated() {
+	if !winapp.IsElevated() {
 		return ErrNotElevated
 	}
-	sid, err := userSID()
+	sid, err := winapp.UserSID()
 	if err != nil {
 		return err
 	}
-	if err := Install(); err != nil {
+	if err := install(); err != nil {
 		return err
 	}
 	xmlPath := filepath.Join(os.TempDir(), "TrafficMeter-task.xml")
@@ -63,12 +68,12 @@ func Enable() error {
 }
 
 // Disable deletes the task and the copy. A copy that is running stays
-// until it exits; it is renamed aside and goes with the next Install.
+// until it exits; it is renamed aside and goes with the next install.
 func Disable() error {
-	if !elevated() {
+	if !winapp.IsElevated() {
 		return ErrNotElevated
 	}
-	sid, err := userSID()
+	sid, err := winapp.UserSID()
 	if err != nil {
 		return err
 	}
@@ -82,20 +87,17 @@ func Disable() error {
 
 // Start runs the task now, as sign-in would.
 func Start() error {
-	sid, err := userSID()
+	sid, err := winapp.UserSID()
 	if err != nil {
 		return err
 	}
 	return schtasks("/Run", "/TN", TaskName(sid))
 }
 
-// Install puts a copy of the running executable at InstallPath. A copy
+// install puts a copy of the running executable at InstallPath. A copy
 // already there that is running cannot be overwritten but can be renamed:
-// it becomes TrafficMeter.exe.old and is deleted by the next Install.
-func Install() error {
-	if !elevated() {
-		return ErrNotElevated
-	}
+// it becomes TrafficMeter.exe.old and is deleted by the next install.
+func install() error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -104,9 +106,6 @@ func Install() error {
 	if same(self, target) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
 	old := target + ".old"
 	_ = os.Remove(old)
 	if _, err := os.Stat(target); err == nil {
@@ -114,12 +113,15 @@ func Install() error {
 			return fmt.Errorf("替换 %s 失败：%w", target, err)
 		}
 	}
-	tmp := target + ".tmp"
-	if err := copyFile(self, tmp); err != nil {
-		_ = os.Remove(tmp)
+	return atomicfile.Write(target, "", func(w io.Writer) error {
+		in, err := os.Open(self)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = in.Close() }()
+		_, err = io.Copy(w, in)
 		return err
-	}
-	return os.Rename(tmp, target)
+	})
 }
 
 func removeCopy() error {
@@ -134,40 +136,16 @@ func removeCopy() error {
 	return nil
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	out, err := os.Create(to)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
-}
-
 func same(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
-// RunningFromInstall reports whether this process is the protected copy.
-func RunningFromInstall() bool {
-	self, err := os.Executable()
-	return err == nil && same(self, InstallPath())
-}
-
 func schtasks(args ...string) error {
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "schtasks.exe")
-	cmd := exec.Command(exe, args...)
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(filepath.Join(dir, "schtasks.exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -175,13 +153,3 @@ func schtasks(args ...string) error {
 	}
 	return nil
 }
-
-func userSID() (string, error) {
-	u, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return "", err
-	}
-	return u.User.Sid.String(), nil
-}
-
-func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }

@@ -58,8 +58,8 @@ func TestMergeKeepsTheLargerFigureAndIsIdempotent(t *testing.T) {
 	if got := s.Get(date(2026, 11, 20)); got.Up != 100 || got.Down != 70 {
 		t.Fatalf("today %+v", got)
 	}
-	if s.Len() != 3 {
-		t.Fatalf("len %d", s.Len())
+	if len(s.Days()) != 3 {
+		t.Fatalf("len %d", len(s.Days()))
 	}
 }
 
@@ -104,8 +104,8 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 	path := filepath.Join(dir, "history.csv")
 	now := time.Date(2026, 11, 20, 23, 0, 0, 0, time.Local)
 
-	if s, src, err := Load(path, now); err != nil || src != Empty || s.Len() != 0 {
-		t.Fatalf("missing file: %v %v %d", src, err, s.Len())
+	if s, src, err := Load(path, now); err != nil || src != Empty || len(s.Days()) != 0 {
+		t.Fatalf("missing file: %v %v %d", src, err, len(s.Days()))
 	}
 	s := New()
 	s.Add(date(2026, 11, 19), 1, 1)
@@ -116,7 +116,7 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 	if err := Save(path, s); err != nil {
 		t.Fatal(err)
 	}
-	if got, src, err := Load(path, now); err != nil || src != Primary || got.Len() != 2 {
+	if got, src, err := Load(path, now); err != nil || src != Primary || len(got.Days()) != 2 {
 		t.Fatalf("primary: %v %v", src, err)
 	}
 
@@ -125,8 +125,8 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, src, err := Load(path, now)
-	if err != nil || src != Backup || got.Len() != 1 {
-		t.Fatalf("backup: %v %v %d", src, err, got.Len())
+	if err != nil || src != Backup || len(got.Days()) != 1 {
+		t.Fatalf("backup: %v %v %d", src, err, len(got.Days()))
 	}
 	if _, err := os.Stat(path + ".broken-20261120-230000"); err != nil {
 		t.Fatalf("damaged file not set aside: %v", err)
@@ -136,7 +136,7 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 	if err := os.Remove(path + ".broken-20261120-230000"); err != nil {
 		t.Fatal(err)
 	}
-	if got, src, err := Load(path, now); err != nil || src != Backup || got.Len() != 1 {
+	if got, src, err := Load(path, now); err != nil || src != Backup || len(got.Days()) != 1 {
 		t.Fatalf("only backup: %v %v", src, err)
 	}
 	entries, _ := os.ReadDir(dir)
@@ -154,7 +154,7 @@ func TestLoadReportsUnreadableData(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, src, err := Load(path, time.Now())
-	if err == nil || src != Empty || s == nil || s.Len() != 0 {
+	if err == nil || src != Empty || s == nil || len(s.Days()) != 0 {
 		t.Fatalf("got %v %v", src, err)
 	}
 }
@@ -202,5 +202,45 @@ func TestWeekStartingMonday(t *testing.T) {
 	}
 	if w := Week(date(2026, 1, 4), true); w != 2 {
 		t.Fatalf("sunday-first week %d", w)
+	}
+}
+
+func TestVersionCountsChanges(t *testing.T) {
+	s := New()
+	d := Date{2026, 11, 20}
+	v := s.Version()
+	s.Add(d, 0, 0)
+	if s.Version() != v {
+		t.Fatal("adding nothing changed the version")
+	}
+	s.Add(d, 1, 2)
+	v = s.Version()
+	if v == 0 {
+		t.Fatal("adding traffic kept the version")
+	}
+	if s.Merge([]Day{{Date: d, Up: 1, Down: 1}}); s.Version() != v {
+		t.Fatal("a merge that changed nothing changed the version")
+	}
+	if s.Merge([]Day{{Date: d, Up: 5, Down: 1}}); s.Version() == v {
+		t.Fatal("a merge that raised a day kept the version")
+	}
+}
+
+func TestDateOrderAndPeriods(t *testing.T) {
+	ds := []Date{{2025, 12, 31}, {2026, 1, 1}, {2026, 1, 2}, {2026, 2, 1}}
+	for i := range ds {
+		for j := range ds {
+			if ds[i].Before(ds[j]) != (i < j) {
+				t.Errorf("%s before %s: %v", ds[i], ds[j], ds[i].Before(ds[j]))
+			}
+		}
+	}
+	for _, p := range Periods {
+		if !p.Valid() {
+			t.Errorf("%v not valid", p)
+		}
+	}
+	if Period(-1).Valid() || Period(len(Periods)).Valid() {
+		t.Error("an unknown period is valid")
 	}
 }

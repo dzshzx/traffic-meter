@@ -9,7 +9,7 @@ func TestParse(t *testing.T) {
 		ok   bool
 	}{
 		{nil, route{cmd: cmdGUI}, true},
-		{[]string{"--autostart"}, route{cmd: cmdGUI, autostart: true, noElevate: true}, true},
+		{[]string{"--autostart"}, route{cmd: cmdGUI, noElevate: true}, true},
 		{[]string{"--no-elevate"}, route{cmd: cmdGUI, noElevate: true}, true},
 		{[]string{"--install"}, route{cmd: cmdInstall}, true},
 		{[]string{"--uninstall"}, route{cmd: cmdUninstall}, true},

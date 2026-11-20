@@ -8,26 +8,29 @@ package winapp
 import (
 	"errors"
 	"os"
-	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
-)
-
-var (
-	shell32             = windows.NewLazySystemDLL("shell32.dll")
-	procShellExecuteExW = shell32.NewProc("ShellExecuteExW")
 )
 
 // IsElevated reports whether the process runs with an elevated token.
 func IsElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
+// UserSID is the SID of the user the process runs as; an elevated process
+// of the user has the same one.
+func UserSID() (string, error) {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return u.User.Sid.String(), nil
+}
+
 // names are the user's lock and quit request: per session, per user.
 func names() (lock, quit string) {
-	sid := "user"
-	if u, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil {
-		sid = u.User.Sid.String()
+	sid, err := UserSID()
+	if err != nil {
+		sid = "user"
 	}
 	return `Local\TrafficMeter.Instance.` + sid, `Local\TrafficMeter.Quit.` + sid
 }
@@ -98,40 +101,14 @@ func RequestQuit(timeout time.Duration) bool {
 	}
 }
 
-// Elevate starts this executable again with args, elevated, through the
-// UAC prompt. It reports whether the elevated copy started; false when
-// the user declined or the start failed.
-func Elevate(args []string) bool {
+// Elevate starts this executable again with the command line params,
+// elevated, through the UAC prompt. It reports whether the elevated copy
+// started; false when the user declined or the start failed.
+func Elevate(params string) bool {
 	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
-	verb := windows.StringToUTF16Ptr("runas")
-	file := windows.StringToUTF16Ptr(exe)
-	params := windows.StringToUTF16Ptr(joinArgs(args))
-	info := struct {
-		size                    uint32
-		mask                    uint32
-		hwnd                    uintptr
-		verb, file, params, dir *uint16
-		show                    int32
-		instApp                 uintptr
-		idList                  uintptr
-		class                   *uint16
-		classKey                uintptr
-		hotKey                  uint32
-		iconOrMonitor           uintptr
-		process                 windows.Handle
-	}{verb: verb, file: file, params: params, show: 1}
-	info.size = uint32(unsafe.Sizeof(info))
-	r, _, _ := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
-	return r != 0
-}
-
-func joinArgs(args []string) string {
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = windows.EscapeArg(a)
-	}
-	return strings.Join(quoted, " ")
+	return windows.ShellExecute(0, windows.StringToUTF16Ptr("runas"), windows.StringToUTF16Ptr(exe),
+		windows.StringToUTF16Ptr(params), nil, windows.SW_SHOWNORMAL) == nil
 }

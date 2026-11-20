@@ -3,6 +3,7 @@
 package sensors
 
 import (
+	"errors"
 	"fmt"
 	"unsafe"
 
@@ -16,12 +17,13 @@ import (
 // it, and the reopen enumerates the new driver's adapters.
 
 var (
-	gdi32                 = windows.NewLazySystemDLL("gdi32.dll")
-	procEnumAdapters2     = gdi32.NewProc("D3DKMTEnumAdapters2")
-	procQueryAdapterInfo  = gdi32.NewProc("D3DKMTQueryAdapterInfo")
-	procCloseAdapter      = gdi32.NewProc("D3DKMTCloseAdapter")
-	kmtqaiAdapterPerfData = uint32(62) // KMTQAITYPE_ADAPTERPERFDATA
+	gdi32                = windows.NewLazySystemDLL("gdi32.dll")
+	procEnumAdapters2    = gdi32.NewProc("D3DKMTEnumAdapters2")
+	procQueryAdapterInfo = gdi32.NewProc("D3DKMTQueryAdapterInfo")
+	procCloseAdapter     = gdi32.NewProc("D3DKMTCloseAdapter")
 )
+
+const kmtqaiAdapterPerfData = 62 // KMTQAITYPE_ADAPTERPERFDATA
 
 // d3dkmtAdapterInfo is D3DKMT_ADAPTERINFO; only the handle is used, the
 // LUID, source count and present-region flag after it keep the layout.
@@ -81,7 +83,7 @@ func openGPUTemp() (device, error) {
 		closeAdapter(a.handle)
 	}
 	if len(d.adapters) == 0 {
-		return nil, reasoned("没有显卡报告温度")
+		return nil, errors.New("没有显卡报告温度")
 	}
 	return d, nil
 }
@@ -98,7 +100,7 @@ func (d *gpuTempDevice) read() (sample, error) {
 		hottest = max(hottest, t)
 	}
 	if hottest <= 0 {
-		return sample{}, reasoned("显卡温度读数为 0")
+		return sample{}, errors.New("显卡温度读数为 0")
 	}
 	return sample{v: hottest, max: hottest}, nil
 }
@@ -112,14 +114,14 @@ func (d *gpuTempDevice) close() {
 
 func enumAdapters() ([]d3dkmtAdapterInfo, error) {
 	if err := procEnumAdapters2.Find(); err != nil {
-		return nil, reasoned("系统不支持 D3DKMTEnumAdapters2")
+		return nil, errors.New("系统不支持 D3DKMTEnumAdapters2")
 	}
 	var e d3dkmtEnumAdapters2
 	if r, _, _ := procEnumAdapters2.Call(uintptr(unsafe.Pointer(&e))); r != 0 {
 		return nil, fmt.Errorf("D3DKMTEnumAdapters2: 0x%08X", uint32(r))
 	}
 	if e.count == 0 {
-		return nil, reasoned("没有显卡")
+		return nil, errors.New("没有显卡")
 	}
 	list := make([]d3dkmtAdapterInfo, e.count)
 	e.adapters = &list[0]

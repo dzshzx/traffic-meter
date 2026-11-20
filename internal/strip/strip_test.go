@@ -1,7 +1,6 @@
 package strip
 
 import (
-	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -72,34 +71,24 @@ func TestDrawKeepsItsWidthAsFiguresChange(t *testing.T) {
 	if inked == 0 || clear == 0 {
 		t.Fatalf("inked %d clear %d", inked, clear)
 	}
-	writePreview(t, "strip-dark.png", a)
+	writePreview(t, "strip-dark.png", a, color.RGBA{0x1c, 0x1c, 0x1c, 255})
 	look.Dark = false
-	writePreview(t, "strip-light.png", p.Draw(Cells(Default, values(), memTotal), look))
+	writePreview(t, "strip-light.png", p.Draw(Cells(Default, values(), memTotal), look), color.RGBA{0xee, 0xee, 0xee, 255})
 }
 
-// writePreview saves the drawing as a PNG over a taskbar-coloured
-// background in TRAFFICMETER_PREVIEW_DIR, when it is set, for a look.
-func writePreview(t *testing.T, name string, img Image) {
+// writePreview saves the drawing as a PNG over the taskbar's colour bg in
+// TRAFFICMETER_PREVIEW_DIR, when it is set, for a look.
+func writePreview(t *testing.T, name string, img Image, bg color.RGBA) {
 	dir := os.Getenv("TRAFFICMETER_PREVIEW_DIR")
 	if dir == "" {
 		return
-	}
-	bg := color.RGBA{0x1c, 0x1c, 0x1c, 255}
-	if name == "strip-light.png" {
-		bg = color.RGBA{0xee, 0xee, 0xee, 255}
-	}
-	out := image.NewRGBA(image.Rect(0, 0, img.W, img.H))
-	for i := 0; i < len(img.Pix); i += 4 {
-		b, g, r, a := img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3]
-		blend := func(src, dst uint8) uint8 { return src + uint8(uint16(dst)*uint16(255-a)/255) }
-		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = blend(r, bg.R), blend(g, bg.G), blend(b, bg.B), 255
 	}
 	f, err := os.Create(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if err := png.Encode(f, out); err != nil {
+	if err := png.Encode(f, img.Over(bg)); err != nil {
 		t.Fatal(err)
 	}
 }

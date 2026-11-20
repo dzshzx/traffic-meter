@@ -38,12 +38,13 @@ func (i Interface) candidate() bool {
 	return i.Up && !i.Filter && i.Type != typeSoftwareLoopback
 }
 
-// Connections lists the interfaces that can be counted and have moved
-// some traffic, the busiest first, for the menu that picks one.
-func Connections(rows []Interface) []Interface {
+// Connections lists the interfaces that can be counted, the busiest first,
+// for the menu that picks one: those that have moved some traffic, and
+// the chosen one even before it has.
+func Connections(rows []Interface, chosen string) []Interface {
 	var out []Interface
 	for _, r := range rows {
-		if r.candidate() && r.In+r.Out > 0 {
+		if r.candidate() && (r.In+r.Out > 0 || r.Description == chosen) {
 			out = append(out, r)
 		}
 	}

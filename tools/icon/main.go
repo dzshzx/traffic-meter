@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	if err := os.WriteFile("assets/icon.png", app.AppIconPNG(512), 0o644); err != nil {
+	if err := os.WriteFile("assets/icon.png", app.AppIcon(512), 0o644); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -5,9 +5,11 @@ package settings
 
 import (
 	"encoding/json"
+	"io"
 	"os"
-	"path/filepath"
+	"slices"
 
+	"github.com/dzshzx/traffic-meter/internal/atomicfile"
 	"github.com/dzshzx/traffic-meter/internal/history"
 	"github.com/dzshzx/traffic-meter/internal/strip"
 )
@@ -36,30 +38,16 @@ func Default() Settings {
 }
 
 // Shows reports whether the strip shows item.
-func (s Settings) Shows(item strip.Item) bool {
-	for _, i := range s.Items {
-		if i == item {
-			return true
-		}
-	}
-	return false
-}
+func (s Settings) Shows(item strip.Item) bool { return slices.Contains(s.Items, item) }
 
-// Toggle shows item if it is hidden and hides it if it shows.
+// Toggle shows item if it is hidden and hides it if it shows. It makes a
+// new list, so that a copy of s keeps its own.
 func (s *Settings) Toggle(item strip.Item) {
-	var out []strip.Item
-	found := false
-	for _, i := range s.Items {
-		if i == item {
-			found = true
-			continue
-		}
-		out = append(out, i)
+	if i := slices.Index(s.Items, item); i >= 0 {
+		s.Items = slices.Delete(slices.Clone(s.Items), i, i+1)
+	} else {
+		s.Items = append(slices.Clone(s.Items), item)
 	}
-	if !found {
-		out = append(out, item)
-	}
-	s.Items = out
 }
 
 // Load reads the settings at path; a missing or unreadable file gives the
@@ -75,14 +63,8 @@ func Load(path string) Settings {
 	if json.Unmarshal(data, &read) != nil {
 		return s
 	}
-	var items []strip.Item
-	for _, i := range read.Items {
-		if strip.Valid(string(i)) {
-			items = append(items, i)
-		}
-	}
-	read.Items = items
-	if read.Period < history.ByDay || read.Period > history.ByYear {
+	read.Items = slices.DeleteFunc(read.Items, func(i strip.Item) bool { return !i.Valid() })
+	if !read.Period.Valid() {
 		read.Period = s.Period
 	}
 	return read
@@ -95,12 +77,8 @@ func Save(path string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	return atomicfile.Write(path, "", func(w io.Writer) error {
+		_, err := w.Write(append(data, '\n'))
 		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	})
 }

@@ -16,6 +16,12 @@
 //	TrafficMeter.exe --screenshot <png>  draw the strip with live figures
 package main
 
+import "github.com/dzshzx/traffic-meter/internal/autostart"
+
+// noElevateArg starts without asking for elevation: the elevated restart
+// passes it, so that a declined prompt is not asked again.
+const noElevateArg = "--no-elevate"
+
 // command is what the command line asks for.
 type command int
 
@@ -35,9 +41,8 @@ type route struct {
 	// path is the file of --import, --probe and --screenshot; "" for
 	// --probe writes to standard output.
 	path string
-	// autostart is the sign-in task's start; noElevate starts without
-	// asking for elevation.
-	autostart, noElevate bool
+	// noElevate starts without asking for elevation.
+	noElevate bool
 }
 
 // parse reads the command line; ok is false when it makes no sense.
@@ -45,9 +50,9 @@ func parse(args []string) (r route, ok bool) {
 	switch {
 	case len(args) == 0:
 		return route{cmd: cmdGUI}, true
-	case len(args) == 1 && args[0] == "--autostart":
-		return route{cmd: cmdGUI, autostart: true, noElevate: true}, true
-	case len(args) == 1 && args[0] == "--no-elevate":
+	case len(args) == 1 && (args[0] == autostart.StartArg || args[0] == noElevateArg):
+		// The sign-in task starts the app elevated already, and a
+		// sign-in is no time for a prompt.
 		return route{cmd: cmdGUI, noElevate: true}, true
 	case len(args) == 1 && args[0] == "--install":
 		return route{cmd: cmdInstall}, true

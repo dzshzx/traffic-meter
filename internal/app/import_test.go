@@ -20,11 +20,14 @@ func TestImportInto(t *testing.T) {
 	}
 	s := history.New()
 	r, err := importInto(s, path)
-	if err != nil || r.Added != 2 || s.Len() != 2 {
+	if err != nil || r.Added != 2 || len(s.Days()) != 2 {
 		t.Fatalf("import %+v %v", r, err)
 	}
 	if describeMerge(r) != "新增 2 天，更新 0 天，0 天已有不变" {
 		t.Fatal(describeMerge(r))
+	}
+	if e := importedEvent(path, r); e != "已从 "+path+" 导入 TrafficMonitor 历史流量：新增 2 天，更新 0 天，0 天已有不变" {
+		t.Fatal(e)
 	}
 	if r, _ := importInto(s, path); r.Kept != 2 {
 		t.Fatalf("second import %+v", r)

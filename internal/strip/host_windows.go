@@ -44,8 +44,6 @@ var (
 	procUpdateLayeredWindow = user32.NewProc("UpdateLayeredWindow")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
 	procSendMessage         = user32.NewProc("SendMessageW")
-	procGetDC               = user32.NewProc("GetDC")
-	procReleaseDC           = user32.NewProc("ReleaseDC")
 	procLoadCursor          = user32.NewProc("LoadCursorW")
 
 	gdi32                  = windows.NewLazySystemDLL("gdi32.dll")
@@ -71,7 +69,6 @@ const (
 	wmTipOn         = wmApp + 2
 
 	wsChild        = 0x40000000
-	wsVisible      = 0x10000000
 	wsClipSiblings = 0x04000000
 	wsPopup        = 0x80000000
 
@@ -85,8 +82,6 @@ const (
 	maNoActivate   = 3
 	swpNoActivate  = 0x0010
 	swpShowWindow  = 0x0040
-	swpNoMove      = 0x0002
-	swpNoSize      = 0x0001
 	swpNoOwnerZ    = 0x0200
 	gwHwndPrev     = 3
 	ulwAlpha       = 0x2
@@ -103,7 +98,6 @@ const (
 	ttmUpdateText  = wmUser + 57
 	ttmSetMaxWidth = wmUser + 24
 	ttmSetDelay    = wmUser + 3
-	ttmPop         = wmUser + 28
 	ttmActivate    = wmUser + 1
 	ttdtAutoPop    = 2
 
@@ -113,7 +107,12 @@ const (
 	fallbackRightSpace = 280
 )
 
-var className = windows.StringToUTF16Ptr("TrafficMeterStrip")
+var (
+	className     = windows.StringToUTF16Ptr("TrafficMeterStrip")
+	trayClass     = windows.StringToUTF16Ptr("Shell_TrayWnd")
+	notifyClass   = windows.StringToUTF16Ptr("TrayNotifyWnd")
+	tooltipsClass = windows.StringToUTF16Ptr("tooltips_class32")
+)
 
 type rect struct{ left, top, right, bottom int32 }
 
@@ -143,13 +142,13 @@ type toolInfo struct {
 	reserved uintptr
 }
 
-// Callbacks are what the strip's clicks do. They run on goroutines of
-// their own, so that the strip's thread never waits for them.
+// Callbacks are what the strip's clicks do. Each runs on a goroutine of
+// its own, so that the strip's thread never waits for it, and the tooltip
+// is off until it returns: one that shows a menu returns once the menu is
+// closed, and the tooltip does not come back on top of the menu.
 type Callbacks struct {
 	DoubleClick func()
-	// RightClick shows the menu and returns once it is closed; the
-	// tooltip is off meanwhile.
-	RightClick func()
+	RightClick  func()
 }
 
 // Host is the strip's window and its thread.
@@ -167,6 +166,16 @@ type Host struct {
 	placed        rect
 	shownTip      string
 	tipText       []uint16
+	// surface is the bitmap the pictures are copied into, kept while
+	// their size stays.
+	surface surface
+}
+
+// surface is a memory DC with a top-down 32-bit DIB selected into it.
+type surface struct {
+	dc, bitmap, old uintptr
+	bits            []byte
+	w, h            int
 }
 
 // host is the one Host: the window procedure finds it here.
@@ -212,7 +221,7 @@ func Taskbar() (Look, bool) {
 }
 
 func taskbar() uintptr {
-	tb, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Shell_TrayWnd"))), 0)
+	tb, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(trayClass)), 0)
 	return tb
 }
 
@@ -253,6 +262,7 @@ func (h *Host) loop() {
 		_, _, _ = procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	h.destroy()
+	h.surface.free()
 }
 
 func registerClass() {
@@ -286,32 +296,37 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	h := host
 	switch message {
 	case wmLButtonDblClk:
-		if h != nil && h.cb.DoubleClick != nil {
-			h.popTip()
-			go h.cb.DoubleClick()
+		if h != nil {
+			h.run(h.cb.DoubleClick)
 		}
 		return 0
 	case wmRButtonUp:
-		if h != nil && h.cb.RightClick != nil {
-			// The tooltip would come back on top of the menu: it is off
-			// until the callback, which returns once the menu is closed,
-			// is done.
-			h.activateTip(false)
-			go func() {
-				h.cb.RightClick()
-				_, _, _ = procPostThreadMessage.Call(uintptr(h.thread), wmTipOn, 0, 0)
-			}()
+		if h != nil {
+			h.run(h.cb.RightClick)
 		}
 		return 0
 	case wmMouseActivate:
 		return maNoActivate
 	case wmDestroy:
 		if h != nil && h.hwnd == hwnd {
-			h.hwnd, h.tooltip, h.shownTip, h.placed = 0, 0, "", rect{}
+			h.forget()
 		}
 	}
 	r, _, _ := procDefWindowProc.Call(hwnd, message, wParam, lParam)
 	return r
+}
+
+// run calls a click's callback on a goroutine with the tooltip off until
+// it returns.
+func (h *Host) run(fn func()) {
+	if fn == nil {
+		return
+	}
+	h.activateTip(false)
+	go func() {
+		fn()
+		_, _, _ = procPostThreadMessage.Call(uintptr(h.thread), wmTipOn, 0, 0)
+	}()
 }
 
 // present shows the latest picture, making or moving the window first.
@@ -357,7 +372,7 @@ func (h *Host) create(tb uintptr) bool {
 	}
 	h.hwnd = hwnd
 	h.tooltip, _, _ = procCreateWindowEx.Call(wsExTopmost|wsExToolWindow,
-		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("tooltips_class32"))), 0,
+		uintptr(unsafe.Pointer(tooltipsClass)), 0,
 		wsPopup|ttsAlwaysTip|ttsNoPrefix, 0, 0, 0, 0, hwnd, 0, instance(), 0)
 	if h.tooltip != 0 {
 		ti := h.toolInfo("")
@@ -375,6 +390,11 @@ func (h *Host) destroy() {
 	if h.hwnd != 0 {
 		_, _, _ = procDestroyWindow.Call(h.hwnd)
 	}
+	h.forget()
+}
+
+// forget drops the window's state once the window is gone.
+func (h *Host) forget() {
 	h.hwnd, h.tooltip, h.shownTip, h.placed = 0, 0, "", rect{}
 }
 
@@ -384,7 +404,7 @@ func (h *Host) place(tb uintptr, img *Image) {
 	var bar, notify rect
 	_, _, _ = procGetWindowRect.Call(tb, uintptr(unsafe.Pointer(&bar)))
 	right := int32(0)
-	if n, _, _ := procFindWindowEx.Call(tb, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("TrayNotifyWnd"))), 0); n != 0 {
+	if n, _, _ := procFindWindowEx.Call(tb, 0, uintptr(unsafe.Pointer(notifyClass)), 0); n != 0 {
 		_, _, _ = procGetWindowRect.Call(n, uintptr(unsafe.Pointer(&notify)))
 		right = notify.left - bar.left
 	}
@@ -405,35 +425,53 @@ func (h *Host) place(tb uintptr, img *Image) {
 
 // blit copies the picture into the layered window.
 func (h *Host) blit(img *Image) {
-	screen, _, _ := procGetDC.Call(0)
-	defer procReleaseDC.Call(0, screen)
-	mem, _, _ := procCreateCompatibleDC.Call(screen)
-	if mem == 0 {
-		return
+	sf := &h.surface
+	if sf.w != img.W || sf.h != img.H {
+		sf.free()
+		if !sf.make(img.W, img.H) {
+			return
+		}
 	}
-	defer procDeleteDC.Call(mem)
+	copy(sf.bits, img.Pix)
+	size := struct{ cx, cy int32 }{int32(img.W), int32(img.H)}
+	var src struct{ x, y int32 }
+	blend := uint32(acSrcOver) | 255<<16 | acSrcAlpha<<24
+	_, _, _ = procUpdateLayeredWindow.Call(h.hwnd, 0, 0, uintptr(unsafe.Pointer(&size)), sf.dc,
+		uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), ulwAlpha)
+}
+
+func (sf *surface) make(w, h int) bool {
+	dc, _, _ := procCreateCompatibleDC.Call(0)
+	if dc == 0 {
+		return false
+	}
 	bi := struct {
 		size                          uint32
 		width, height                 int32
 		planes, bitCount              uint16
 		compression, sizeImage        uint32
 		xPels, yPels, used, important uint32
-	}{width: int32(img.W), height: -int32(img.H), planes: 1, bitCount: 32}
+	}{width: int32(w), height: -int32(h), planes: 1, bitCount: 32}
 	bi.size = uint32(unsafe.Sizeof(bi))
 	var bits unsafe.Pointer
-	bmp, _, _ := procCreateDIBSection.Call(mem, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	bmp, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == nil {
+		_, _, _ = procDeleteDC.Call(dc)
+		return false
+	}
+	old, _, _ := procSelectObject.Call(dc, bmp)
+	*sf = surface{dc: dc, bitmap: bmp, old: old, bits: unsafe.Slice((*byte)(bits), w*h*4), w: w, h: h}
+	return true
+}
+
+func (sf *surface) free() {
+	if sf.dc == 0 {
 		return
 	}
-	defer procDeleteObject.Call(bmp)
-	copy(unsafe.Slice((*byte)(bits), len(img.Pix)), img.Pix)
-	old, _, _ := procSelectObject.Call(mem, bmp)
-	defer procSelectObject.Call(mem, old)
-	size := struct{ cx, cy int32 }{int32(img.W), int32(img.H)}
-	var src struct{ x, y int32 }
-	blend := uint32(acSrcOver) | 255<<16 | acSrcAlpha<<24
-	_, _, _ = procUpdateLayeredWindow.Call(h.hwnd, screen, 0, uintptr(unsafe.Pointer(&size)), mem,
-		uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), ulwAlpha)
+	_, _, _ = procSelectObject.Call(sf.dc, sf.old)
+	_, _, _ = procDeleteObject.Call(sf.bitmap)
+	_, _, _ = procDeleteDC.Call(sf.dc)
+	*sf = surface{}
 }
 
 func (h *Host) toolInfo(text string) toolInfo {
@@ -441,13 +479,6 @@ func (h *Host) toolInfo(text string) toolInfo {
 	ti := toolInfo{flags: ttfIDIsHwnd | ttfSubclass, hwnd: h.hwnd, id: h.hwnd, instance: instance(), text: &h.tipText[0]}
 	ti.size = uint32(unsafe.Sizeof(ti))
 	return ti
-}
-
-// popTip hides the tooltip if it is showing.
-func (h *Host) popTip() {
-	if h.tooltip != 0 {
-		_, _, _ = procSendMessage.Call(h.tooltip, ttmPop, 0, 0)
-	}
 }
 
 // activateTip turns the tooltip on or off; off also hides it.
