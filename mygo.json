@@ -1,0 +1,16 @@
+{
+  "name": "TrafficMeter",
+  "slug": "traffic-meter",
+  "identifier": "io.github.dzshzx.trafficmeter",
+  "version": "0.1.0",
+  "copyright": "© 2026 dzshzx",
+  "publisher": "dzshzx",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "main": "./cmd/trafficmeter",
+  "out": "dist",
+  "windows": {
+    "displayName": "Traffic Meter"
+  },
+  "linux": { "webview": false }
+}
