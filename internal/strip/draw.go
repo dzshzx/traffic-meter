@@ -28,9 +28,12 @@ const (
 	// YaHei at 8 points.
 	fontFamily = "Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
 	fontSize   = 8 * 96.0 / 72
-	// space is the room between columns, between the two rows and at the
-	// ends, in DIPs: TrafficMonitor's item spacing.
+	// space is the room between columns and at the ends, in DIPs:
+	// TrafficMonitor's item spacing.
 	space = 3
+	// rowHeight is each of the two rows' height in DIPs, the text centred
+	// in it: TrafficMonitor's two rows at this font take 32 DIPs.
+	rowHeight = 16
 	// canvasWidth is the width the strip is drawn into before it is cut to
 	// what it holds; no strip of the eight items comes near it.
 	canvasWidth = 800
@@ -91,7 +94,7 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	}
 	span := func(s string) ui.Span { return ui.Span{Text: s, Font: fontFamily, Size: fontSize, Color: ink} }
 	_, lineH := pt.MeasureText(0, span("8"))
-	top := r.Y + (r.H-(2*lineH+space))/2
+	top := r.Y + (r.H-2*rowHeight)/2 + (rowHeight-lineH)/2
 	x := r.X + space
 	for col := 0; col*2 < len(cells); col++ {
 		colW := float32(0)
@@ -99,7 +102,7 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 			// Label and value are one run: a label's trailing space would
 			// not count in a width measured alone.
 			c := cells[col*2+row]
-			y := top + float32(row)*(lineH+space)
+			y := top + float32(row)*rowHeight
 			vw, _ := pt.RichText(x, y, 0, span(c.Label+c.Value))
 			sw, _ := pt.MeasureText(0, span(c.Label+c.Sample))
 			colW = max(colW, vw, sw)

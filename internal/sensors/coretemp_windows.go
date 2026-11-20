@@ -26,7 +26,7 @@ const (
 )
 
 const (
-	reasonNoPawnIO      = "未安装 PawnIO 驱动（CPU 温度需要它）"
+	reasonNoPawnIO      = "未安装 PawnIO 驱动"
 	reasonNoPawnIOLib   = "PawnIO 安装目录缺少 PawnIOLib.dll"
 	reasonPawnIOLibLoad = "无法加载 PawnIOLib.dll"
 	reasonNotIntel      = "不是 Intel 处理器，读不了核心温度"

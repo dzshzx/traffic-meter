@@ -68,6 +68,7 @@ const (
 	wmUser          = 0x0400
 	wmApp           = 0x8000
 	wmShow          = wmApp + 1
+	wmTipOn         = wmApp + 2
 
 	wsChild        = 0x40000000
 	wsVisible      = 0x10000000
@@ -102,6 +103,8 @@ const (
 	ttmUpdateText  = wmUser + 57
 	ttmSetMaxWidth = wmUser + 24
 	ttmSetDelay    = wmUser + 3
+	ttmPop         = wmUser + 28
+	ttmActivate    = wmUser + 1
 	ttdtAutoPop    = 2
 
 	// fallbackRightSpace is the room in DIPs left of the right end of the
@@ -144,7 +147,9 @@ type toolInfo struct {
 // their own, so that the strip's thread never waits for them.
 type Callbacks struct {
 	DoubleClick func()
-	RightClick  func()
+	// RightClick shows the menu and returns once it is closed; the
+	// tooltip is off meanwhile.
+	RightClick func()
 }
 
 // Host is the strip's window and its thread.
@@ -240,6 +245,10 @@ func (h *Host) loop() {
 			h.present()
 			continue
 		}
+		if m.hwnd == 0 && m.message == wmTipOn {
+			h.activateTip(true)
+			continue
+		}
 		_, _, _ = procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		_, _, _ = procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
 	}
@@ -278,12 +287,20 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	switch message {
 	case wmLButtonDblClk:
 		if h != nil && h.cb.DoubleClick != nil {
+			h.popTip()
 			go h.cb.DoubleClick()
 		}
 		return 0
 	case wmRButtonUp:
 		if h != nil && h.cb.RightClick != nil {
-			go h.cb.RightClick()
+			// The tooltip would come back on top of the menu: it is off
+			// until the callback, which returns once the menu is closed,
+			// is done.
+			h.activateTip(false)
+			go func() {
+				h.cb.RightClick()
+				_, _, _ = procPostThreadMessage.Call(uintptr(h.thread), wmTipOn, 0, 0)
+			}()
 		}
 		return 0
 	case wmMouseActivate:
@@ -424,6 +441,25 @@ func (h *Host) toolInfo(text string) toolInfo {
 	ti := toolInfo{flags: ttfIDIsHwnd | ttfSubclass, hwnd: h.hwnd, id: h.hwnd, instance: instance(), text: &h.tipText[0]}
 	ti.size = uint32(unsafe.Sizeof(ti))
 	return ti
+}
+
+// popTip hides the tooltip if it is showing.
+func (h *Host) popTip() {
+	if h.tooltip != 0 {
+		_, _, _ = procSendMessage.Call(h.tooltip, ttmPop, 0, 0)
+	}
+}
+
+// activateTip turns the tooltip on or off; off also hides it.
+func (h *Host) activateTip(on bool) {
+	if h.tooltip == 0 {
+		return
+	}
+	var w uintptr
+	if on {
+		w = 1
+	}
+	_, _, _ = procSendMessage.Call(h.tooltip, ttmActivate, w, 0)
 }
 
 func (h *Host) setTip(tip string) {
