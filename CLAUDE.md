@@ -32,7 +32,11 @@ each follows. Keep them unless the maintainer asks otherwise.
   code is checked live on the maintainer's desktop: `TRAFFICMETER_LIVE=1`
   tests (`internal/strip/live_windows_test.go`), `--probe` and
   `--screenshot`. Kaspersky on that machine blocks freshly built mygo
-  executables, test binaries included, unless their folder is excluded.
+  executables, test binaries included, outside its two excluded folders:
+  run test builds from `%TEMP%\traffic-meter-dev`; the other is the
+  install folder `C:\Program Files\Traffic Meter`. The installed copy
+  runs from the sign-in task; stop it with `--quit` before testing, as
+  only one instance runs, and `--install` again after a change lands.
 - Strip and icon previews: `TRAFFICMETER_PREVIEW_DIR=<dir> go test
 ./internal/strip ./internal/app` writes PNGs; show them before committing
   a look change.
