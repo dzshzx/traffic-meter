@@ -20,7 +20,7 @@ GO="$(go env GOROOT)/bin/go"
 # 所以 vet 与 staticcheck 按 linux 与 windows 各跑一遍；它们的测试在 Windows 上跑。
 "$GO" vet ./...
 GOOS=windows GOARCH=amd64 "$GO" vet ./...
-# 规则集在仓根 staticcheck.conf。staticcheck 先按本机平台装到临时目录，再分别按两个平台分析。
+# staticcheck 用默认规则集，先按本机平台装到临时目录，再分别按两个平台分析。
 tools=$(mktemp -d)
 trap 'rm -rf "$tools"' EXIT
 GOBIN="$tools" GOPROXY="file://$("$GO" env GOMODCACHE)/cache/download,$("$GO" env GOPROXY)" "$GO" install "$STATICCHECK"
