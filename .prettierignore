@@ -1,4 +1,0 @@
-# prettier 只经 scripts/format.sh 处理；以下文件字节必须保持不变。
-# third_party/：上游许可证与通知，含按哈希固定的文件。
-third_party/
-dist/
