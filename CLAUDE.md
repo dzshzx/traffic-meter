@@ -31,7 +31,10 @@ each follows. Keep them unless the maintainer asks otherwise.
   windows, Go tests, cognitive complexity; `wt land` runs it). Windows-only
   code is checked live on the maintainer's desktop: `TRAFFICMETER_LIVE=1`
   tests (`internal/strip/live_windows_test.go`), `--probe` and
-  `--screenshot`. Kaspersky on that machine blocks freshly built mygo
+  `--screenshot`. Whether the figures fit the widths the strip is laid out
+  for depends on the taskbar's fonts, so that test builds only for Windows
+  (`internal/strip/width_windows_test.go`): after changing a format, a
+  sample or the font, run `go test ./internal/strip` there. Kaspersky on that machine blocks freshly built mygo
   executables, test binaries included, outside its two excluded folders:
   run test builds from `%TEMP%\traffic-meter-dev`; the other is the
   install folder `C:\Program Files\Traffic Meter`. The installed copy

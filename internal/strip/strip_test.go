@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -39,27 +40,45 @@ func TestCellsFollowTheStripOrder(t *testing.T) {
 	}
 }
 
-func TestDrawKeepsItsWidthAsFiguresChange(t *testing.T) {
+// with is the cells with each value replaced by what value makes of its
+// cell.
+func with(cells []Cell, value func(Cell) string) []Cell {
+	out := slices.Clone(cells)
+	for i := range out {
+		out[i].Value = value(out[i])
+	}
+	return out
+}
+
+// The strip is as wide as its samples while every value fits its own, and
+// wider once one does not. The values here are made from the samples (the
+// sample, the sample less its first character, the sample twice): they
+// compare the same way in whatever font this machine draws with. Whether
+// the figures the strip really shows fit their samples depends on the
+// taskbar's fonts, which only Windows has: width_windows_test.go.
+func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	var p Painter
 	look := Look{Scale: 1.5, Height: 72, Dark: true}
-	a := p.Draw(Cells(Default, values(), memTotal), look)
-	v := values()
-	v[Up], v[Down], v[CPUFreq] = "1.5M/s", "0.0K/s", "0.80GHz"
-	b := p.Draw(Cells(Default, v, memTotal), look)
+	cells := Cells(Default, values(), memTotal)
+	a := p.Draw(with(cells, func(c Cell) string { return c.Sample }), look)
+	b := p.Draw(with(cells, func(c Cell) string { return c.Sample[1:] }), look)
 	if a.W != b.W || a.H != 72 || b.H != 72 {
 		t.Fatalf("sizes %dx%d and %dx%d", a.W, a.H, b.W, b.H)
 	}
 	if a.W < 60 || a.W > 600 {
 		t.Fatalf("width %d", a.W)
 	}
-	// Fewer items: a narrower strip.
-	c := p.Draw(Cells([]Item{Up, Down}, v, memTotal), look)
-	if c.W >= a.W {
-		t.Fatalf("two items %d wide, six %d", c.W, a.W)
+	if wide := p.Draw(with(cells, func(c Cell) string { return c.Sample + c.Sample }), look); wide.W <= a.W {
+		t.Fatalf("values twice their samples %d wide, the samples %d", wide.W, a.W)
 	}
+	// Fewer items: a narrower strip.
+	if two := p.Draw(Cells([]Item{Up, Down}, values(), memTotal), look); two.W >= a.W {
+		t.Fatalf("two items %d wide, six %d", two.W, a.W)
+	}
+	shown := p.Draw(cells, look)
 	inked, clear := 0, 0
-	for i := 3; i < len(a.Pix); i += 4 {
-		switch a.Pix[i] {
+	for i := 3; i < len(shown.Pix); i += 4 {
+		switch shown.Pix[i] {
 		case 0:
 			t.Fatal("a pixel with alpha 0 would let clicks through")
 		case 1:
@@ -71,9 +90,9 @@ func TestDrawKeepsItsWidthAsFiguresChange(t *testing.T) {
 	if inked == 0 || clear == 0 {
 		t.Fatalf("inked %d clear %d", inked, clear)
 	}
-	writePreview(t, "strip-dark.png", a, color.RGBA{0x1c, 0x1c, 0x1c, 255})
+	writePreview(t, "strip-dark.png", shown, color.RGBA{0x1c, 0x1c, 0x1c, 255})
 	look.Dark = false
-	writePreview(t, "strip-light.png", p.Draw(Cells(Default, values(), memTotal), look), color.RGBA{0xee, 0xee, 0xee, 255})
+	writePreview(t, "strip-light.png", p.Draw(cells, look), color.RGBA{0xee, 0xee, 0xee, 255})
 }
 
 // writePreview saves the drawing as a PNG over the taskbar's colour bg in
