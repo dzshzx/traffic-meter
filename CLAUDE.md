@@ -36,7 +36,9 @@ each follows. Keep them unless the maintainer asks otherwise.
   (`internal/strip/width_windows_test.go`): after changing a format, a
   sample or the font, run `go test ./internal/strip` there. Kaspersky on that machine blocks freshly built mygo
   executables, test binaries included, outside its two excluded folders:
-  run test builds from `%TEMP%\traffic-meter-dev`; the other is the
+  run test builds from `%TEMP%\traffic-meter-dev` (`go run ./tools/wintest`
+  runs every package's tests there; a dependency change must pass it before
+  landing, as there is no Windows CI); the other is the
   install folder `C:\Program Files\Traffic Meter`. The installed copy
   runs from the sign-in task; stop it with `--quit` before testing, as
   only one instance runs, and `--install` again after a change lands.
