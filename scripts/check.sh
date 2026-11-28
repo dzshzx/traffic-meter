@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 门禁（wt land 合入前跑它）：只含能在 Linux 上跑的检查。
-# Windows 上的 go test 与实机验收见 CLAUDE.md。
+# Windows 上的 go test 与实机验收见 AGENTS.md。
 # 用法：bash scripts/check.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
