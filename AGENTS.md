@@ -1,48 +1,10 @@
-# Traffic Meter agent notes
+# traffic-meter 开发指南
 
-The product, its commands and its data files are described in `README.md`;
-third-party files and their obligations in `third_party/NOTICE.md`.
+产品说明、命令与数据文件见 `README.md`，第三方许可义务见 `third_party/NOTICE.md`。应用使用 Go + mygo（`go tool mygo`，版本固定在 `go.mod`），仅支持 `windows/amd64`，在 Linux 上交叉构建。除非维护者要求调整，否则保持与 TrafficMonitor 一致的监控项、格式、连接规则及历史文件导入格式（见 `internal/format`、`netspeed`、`history`）。
 
-The app is Go with mygo (`go tool mygo`, version pinned in `go.mod`); it
-ships for windows/amd64 only and is built on Linux. It replaces the
-maintainer's TrafficMonitor: the strip's items, formats and layout, the
-connection rule and the history file it imports are TrafficMonitor's, and
-`internal/format`, `internal/netspeed` and `internal/history` say which rule
-each follows. Keep them unless the maintainer asks otherwise.
-
-- Nothing the capture finds may open a dialog or block: a source that fails
-  shows `--` with its reason in the tooltip and is reopened by its
-  supervisor (`internal/sensors/sensors.go`). Dialogs are only for actions
-  the user started from the menu. This is the GPU-driver-update fix; keep
-  it.
-- The strip is a layered child of `Shell_TrayWnd` on a thread of its own
-  (`internal/strip/host_windows.go`): that thread shares input with
-  Explorer, so it only places the window and copies finished pictures.
-  Drawing (mygo's `ui.Tester`, one per process) and the menus run on the
-  main thread; sampling runs on the capture goroutine.
-- mygo v0.10.0's `ui.Render` leaks a text system per call: draw repeatedly
-  through the one `strip.Painter`, and cache anything drawn with
-  `ui.Render` (`internal/app/icon.go`).
-- The sign-in task runs elevated, so it must only run the copy under
-  Program Files, written by an elevated process (`internal/autostart`).
-- The history file is written through a temporary file and a backup
-  (`history.Save`); never write it in place.
-- Gate: `bash scripts/check.sh` (format, vet and staticcheck for linux and
-  windows, Go tests, cognitive complexity; `wt land` runs it). Windows-only
-  code is checked live on the maintainer's desktop: `TRAFFICMETER_LIVE=1`
-  tests (`internal/strip/live_windows_test.go`), `--probe` and
-  `--screenshot`. Whether the figures fit the widths the strip is laid out
-  for depends on the taskbar's fonts, so that test builds only for Windows
-  (`internal/strip/width_windows_test.go`): after changing a format, a
-  sample or the font, run `go test ./internal/strip` there. Kaspersky on that machine blocks freshly built mygo
-  executables, test binaries included, outside its two excluded folders:
-  run test builds from `%TEMP%\traffic-meter-dev` (`go run ./tools/wintest`
-  runs every package's tests there; a dependency change must pass it before
-  landing, as there is no Windows CI); the other is the
-  install folder `C:\Program Files\Traffic Meter`. The installed copy
-  runs from the sign-in task; stop it with `--quit` before testing, as
-  only one instance runs, and `--install` again after a change lands.
-- Strip and icon previews: `TRAFFICMETER_PREVIEW_DIR=<dir> go test
-./internal/strip ./internal/app` writes PNGs; show them before committing
-  a look change.
-- `dist/` is generated.
+- **采集不弹窗、不阻塞**：传感器失败时显示 `--` 并在悬停提示中说明原因，由 `internal/sensors/sensors.go` 负责重连。只有用户从菜单主动触发的操作才允许弹窗。
+- **线程边界**：状态条是 `Shell_TrayWnd` 的分层子窗口，运行在独立线程（`internal/strip/host_windows.go`，与资源管理器共享输入，仅负责窗口定位与位图拷贝）。绘制（单进程唯一 `ui.Tester`）与菜单在主线程执行，数据采样在独立采集协程执行。
+- **规避 mygo v0.10.0 泄漏**：每次调用 `ui.Render` 都会泄漏文本系统实例，必须复用同一个 `strip.Painter`，并缓存 `ui.Render` 的绘制结果（见 `internal/app/icon.go`）。
+- **安全与持久化**：提权登录任务只允许启动 `Program Files` 下由提权进程写入的程序副本（`internal/autostart`）。历史文件必须通过临时文件加备份原子写入（`history.Save`），禁止原地覆写。
+- **检查与实机验证**：合入前检查 `bash scripts/check.sh`。Windows 实机验证（`TRAFFICMETER_LIVE=1`、`--probe`、`--screenshot`，改格式或字体后须跑 `go test ./internal/strip` 检查宽度）：卡巴斯基会拦截排除目录之外的新编 mygo 程序，测试构建须在 `%TEMP%\traffic-meter-dev` 中运行（`go run ./tools/wintest`；因无 Windows CI，涉及依赖改动合入前必须通过），另一排除目录为安装目录 `C:\Program Files\Traffic Meter`。测试前先用 `--quit` 停掉已安装实例，合入后再用 `--install` 装回。
+- **外观预览**：`TRAFFICMETER_PREVIEW_DIR=<dir> go test ./internal/strip ./internal/app`，修改视觉样式前先出图给维护者确认。`dist/` 为生成目录。
