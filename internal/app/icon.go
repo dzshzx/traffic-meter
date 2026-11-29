@@ -13,13 +13,11 @@ var (
 	iconInk  = ui.RGB(255, 255, 255)
 )
 
-// icons keeps each size drawn once: mygo's ui.Render makes a text system
-// for every call and does not free it.
+// icons 缓存每种尺寸只绘制一次的图标：mygo 的 ui.Render 每次调用都会创建新的文本系统且不释放。
 var icons sync.Map
 
-// AppIcon is the app's mark at size pixels, as PNG: an up and a down
-// arrow, white on a blue rounded tile. The executable's icon is drawn from
-// it too (tools/icon).
+// AppIcon 返回指定像素尺寸的应用图标 PNG：蓝色圆角底块上的白色上下箭头。
+// 可执行文件图标也由此生成（见 tools/icon）。
 func AppIcon(size int) []byte {
 	if b, ok := icons.Load(size); ok {
 		return b.([]byte)
@@ -49,8 +47,7 @@ func drawIcon(size int) []byte {
 	return b.Bytes()
 }
 
-// arrow draws the up arrow in the tile's left half or the down arrow in
-// its right half: a rounded shaft under a triangular head.
+// arrow 在左半块绘制向上箭头，或在右半块绘制向下箭头：圆角箭杆配三角形箭头。
 func arrow(pt *ui.Painter, tile ui.Rect, up bool) {
 	cx := tile.X + tile.W*0.35
 	if !up {

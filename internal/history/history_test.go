@@ -13,15 +13,15 @@ import (
 func date(y int, m time.Month, d int) Date { return Date{y, m, d} }
 
 func TestReadTrafficMonitor(t *testing.T) {
-	// The head of a real file: newest first, a count line, CRLF endings.
+	// 真实文件头部样本：日期倒序、首行记录行数、CRLF 换行。
 	in := "lines: \"5\"\r\n" +
 		"2026/11/20 8969387/8329805\r\n" +
 		"2026/11/19 20301047/18951477\r\n" +
 		"2021/02/15 28128/534775\r\n" +
-		"2019/03/01 1000\r\n" + // one total: counted as received
-		"2019/03/01 24/0\r\n" + // the same day again: added up
-		"2019/02/30 1/1\r\n" + // no such day
-		"2019/03/02 0/0\r\n" + // no traffic
+		"2019/03/01 1000\r\n" + // 仅一个总数值：计入接收流量
+		"2019/03/01 24/0\r\n" + // 同一天重复出现：累加合并
+		"2019/02/30 1/1\r\n" + // 不存在的日期
+		"2019/03/02 0/0\r\n" + // 无流量记录
 		"short\r\n" +
 		"20xx/03/03 1/1\r\n"
 	days, err := ReadTrafficMonitor(strings.NewReader(in))
@@ -44,10 +44,10 @@ func TestMergeKeepsTheLargerFigureAndIsIdempotent(t *testing.T) {
 	s.Add(date(2026, 11, 20), 100, 50)
 	s.Add(date(2026, 11, 18), 10, 10)
 	in := []Day{
-		{date(2026, 11, 20), 80, 70}, // down larger: raised to 100/70
-		{date(2026, 11, 19), 5, 5},   // new
-		{date(2026, 11, 18), 1, 1},   // smaller: kept
-		{date(2026, 11, 17), 0, 0},   // empty: ignored
+		{date(2026, 11, 20), 80, 70}, // 下载更大：提升至 100/70
+		{date(2026, 11, 19), 5, 5},   // 新增
+		{date(2026, 11, 18), 1, 1},   // 更小：保持不变
+		{date(2026, 11, 17), 0, 0},   // 空记录：忽略
 	}
 	if r := s.Merge(in); r != (MergeResult{Added: 1, Raised: 1, Kept: 1}) {
 		t.Fatalf("first merge %+v", r)
@@ -120,7 +120,7 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 		t.Fatalf("primary: %v %v", src, err)
 	}
 
-	// A damaged file is set aside and the backup, one save older, is read.
+	// 损坏的主文件会被移出保留，随后回退读取上一次保存的备份文件。
 	if err := os.WriteFile(path, []byte("garbage"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestSaveKeepsABackupAndLoadFallsBackToIt(t *testing.T) {
 		t.Fatalf("damaged file not set aside: %v", err)
 	}
 
-	// A crash between Save's two renames leaves only the backup.
+	// 若 Save 在两次重命名之间崩溃，磁盘上仅剩备份文件。
 	if err := os.Remove(path + ".broken-20261120-230000"); err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +161,10 @@ func TestLoadReportsUnreadableData(t *testing.T) {
 
 func TestGroup(t *testing.T) {
 	days := []Day{
-		{date(2025, 12, 31), 1, 1}, // Wednesday
-		{date(2026, 1, 1), 2, 2},   // Thursday
-		{date(2026, 1, 3), 3, 3},   // Saturday
-		{date(2026, 1, 4), 4, 4},   // Sunday
+		{date(2025, 12, 31), 1, 1}, // 星期三
+		{date(2026, 1, 1), 2, 2},   // 星期四
+		{date(2026, 1, 3), 3, 3},   // 星期六
+		{date(2026, 1, 4), 4, 4},   // 星期日
 		{date(2026, 4, 1), 5, 5},
 	}
 	check := func(p Period, want []Row) {
@@ -192,8 +192,7 @@ func TestGroup(t *testing.T) {
 }
 
 func TestWeekStartingMonday(t *testing.T) {
-	// 2026-01-04 is a Sunday: the last day of week 1 when weeks start on
-	// Monday, the first of week 2 when they start on Sunday.
+	// 2026-01-04 为星期日：按周一开始算时属于第 1 周最后一天，按周日开始算时属于第 2 周第一天。
 	if w := Week(date(2026, 1, 4), false); w != 1 {
 		t.Fatalf("monday-first week %d", w)
 	}

@@ -33,7 +33,7 @@ func TestTaskXML(t *testing.T) {
 			Exec struct{ Command, Arguments string }
 		}
 	}
-	// encoding/xml reads only UTF-8; the declaration is for the scheduler.
+	// encoding/xml 仅支持读取 UTF-8；原文本中的 UTF-16 声明是写给任务计划程序的。
 	if err := xml.Unmarshal([]byte(strings.Replace(text, `encoding="UTF-16"`, "", 1)), &task); err != nil {
 		t.Fatal(err)
 	}

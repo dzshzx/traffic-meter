@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// fakeDevice reads what its script says, one entry per read.
+// fakeDevice 按预设脚本依次返回每次读取的结果。
 type fakeDevice struct {
 	script *[]error
 	closed *int
@@ -39,22 +39,22 @@ func TestSupervisorReopensAfterFailuresWithGrowingWaits(t *testing.T) {
 	if _, v := s.read(t0); !v.OK || v.V != 42 {
 		t.Fatalf("first read %+v", v)
 	}
-	// The driver went away under the open device: closed, value missing.
+	// 已打开设备的驱动消失：设备被关闭，读数缺失。
 	if _, v := s.read(t0.Add(time.Second)); v.OK || v.Reason != broken.Error() || closed != 1 {
 		t.Fatalf("broken read %+v closed=%d", v, closed)
 	}
-	// Within the first wait (2 s) nothing is opened.
+	// 首次等待期（2 秒）内不尝试重新打开。
 	if _, v := s.read(t0.Add(2 * time.Second)); v.OK || opens != 1 {
 		t.Fatalf("read during wait %+v opens=%d", v, opens)
 	}
-	// After it, the open fails: the next wait is longer (5 s).
+	// 等待期结束后打开仍失败：下一次等待延长到 5 秒。
 	if _, v := s.read(t0.Add(3 * time.Second)); v.OK || v.Reason != "no adapter" || opens != 2 {
 		t.Fatalf("failed reopen %+v", v)
 	}
 	if _, v := s.read(t0.Add(7 * time.Second)); v.OK || opens != 2 {
 		t.Fatalf("read during second wait %+v opens=%d", v, opens)
 	}
-	// The new driver is there: the source reads again and the waits reset.
+	// 新驱动就绪：数据源恢复读取且失败计数与等待时间重置。
 	if _, v := s.read(t0.Add(8 * time.Second)); !v.OK || opens != 3 || s.failures != 0 {
 		t.Fatalf("recovered read %+v opens=%d failures=%d", v, opens, s.failures)
 	}
@@ -96,11 +96,11 @@ func TestUsageTracker(t *testing.T) {
 	if v := u.advance(cpuTimes{idle: 100, busyAndIdle: 1000}); v.OK {
 		t.Fatalf("first %+v", v)
 	}
-	// 400 of 1000 ticks idle: 60 % in use.
+	// 1000 个周期中有 400 个空闲：使用率为 60%。
 	if v := u.advance(cpuTimes{idle: 500, busyAndIdle: 2000}); !v.OK || v.V != 60 {
 		t.Fatalf("second %+v", v)
 	}
-	// No time passed: no figure rather than a division by zero.
+	// 时间未推进：返回无效读数而非除零。
 	if v := u.advance(cpuTimes{idle: 500, busyAndIdle: 2000}); v.OK {
 		t.Fatalf("still %+v", v)
 	}
@@ -117,18 +117,18 @@ func TestMemPercent(t *testing.T) {
 }
 
 func TestCoreTemperatureDecoding(t *testing.T) {
-	tj, ok := tjMax(0x00640000) // TjMax 100
+	tj, ok := tjMax(0x00640000) // TjMax 为 100
 	if !ok || tj != 100 {
 		t.Fatalf("tjMax %v %v", tj, ok)
 	}
 	if _, ok := tjMax(0); ok {
 		t.Fatal("zero TjMax accepted")
 	}
-	// Valid, 49 degrees below TjMax.
+	// 有效读数，低于 TjMax 49 度。
 	if c, ok := coreTemperature(0x88310000, tj); !ok || c != 51 {
 		t.Fatalf("core %v %v", c, ok)
 	}
-	// Reading-valid bit clear.
+	// 有效位为 0。
 	if _, ok := coreTemperature(0x08310000, tj); ok {
 		t.Fatal("invalid reading accepted")
 	}

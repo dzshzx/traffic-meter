@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// historyWindow lists the traffic of each day, week, month, quarter or
-// year, newest first, each with a bar against the largest in the list.
+// historyWindow 按天、周、月、季度或年列出历史流量（最新的排在最前），
+// 每行附带一条相对列表最大值的比例柱状图。
 type historyWindow struct {
 	a   *app
 	win *mygo.Window
@@ -22,7 +22,7 @@ type historyWindow struct {
 	list   ui.ListState
 	rows   []history.Row
 	most   uint64
-	// summary says what the history holds: since when, how much.
+	// summary 说明历史记录的统计概况：起始日期与累计总量。
 	summary string
 }
 
@@ -49,7 +49,7 @@ func (h *historyWindow) show() {
 	h.win.Focus()
 }
 
-// refresh takes the latest traffic, today's included. Main thread only.
+// refresh 取含今日在内的最新流量刷新列表。仅限主线程调用。
 func (h *historyWindow) refresh() {
 	h.recompute()
 	h.win.Invalidate()
@@ -115,8 +115,7 @@ func (h *historyWindow) view(c *ui.Context) {
 	})
 }
 
-// bar is the total with a bar behind it, as long against the column as
-// the row's total against the largest in the list.
+// bar 在总流量文本后绘制比例条，长度按该行总量占列表最大值的比例计算。
 func (h *historyWindow) bar(c *ui.Context, r history.Row) {
 	t := c.Theme()
 	share := float32(0)

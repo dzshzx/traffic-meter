@@ -1,14 +1,9 @@
-// Package autostart starts the app at sign-in: a Task Scheduler task for
-// the signed-in user that runs the app elevated, straight into the
-// taskbar, so that it can read the CPU temperature through PawnIO without
-// a UAC prompt.
+// Package autostart 负责开机登录自动启动：为当前登录用户注册任务计划程序任务，
+// 以提权身份直接启动并进驻任务栏，从而无需 UAC 弹窗即可通过 PawnIO 读取 CPU 温度。
 //
-// An elevated task must never run a file the user's ordinary token can
-// replace: a replaced file would start elevated at the next sign-in
-// without a prompt. So the task runs a copy under Program Files, which
-// only administrators can write, and only an elevated process makes that
-// copy or the task. The task's shape is here, tested on every platform;
-// the Windows file carries it out.
+// 提权任务绝不能启动普通权限令牌可替换的文件，否则文件被替换后会在下次登录时无提示提权运行。
+// 因此任务指向仅管理员可写的 Program Files 下的副本，且只有提权进程才能创建该副本与任务。
+// 本文件定义任务配置结构并支持全平台测试，Windows 专属文件负责执行注册与安装。
 package autostart
 
 import (
@@ -17,22 +12,20 @@ import (
 	"unicode/utf16"
 )
 
-// FolderName is the app's folder under Program Files.
+// FolderName 是程序在 Program Files 下的安装目录名。
 const FolderName = "Traffic Meter"
 
-// ExeName is the copy's file name.
+// ExeName 是安装副本的可执行文件名。
 const ExeName = "TrafficMeter.exe"
 
-// StartArg is the argument the task starts the app with: into the taskbar
-// with no prompt.
+// StartArg 是登录任务启动程序时传入的参数：直接进入任务栏且不弹窗提示。
 const StartArg = "--autostart"
 
-// TaskName is the task's name for the user with the given SID.
+// TaskName 返回指定用户 SID 对应的计划任务名称。
 func TaskName(sid string) string { return "TrafficMeter.Logon." + sid }
 
-// TaskXML is the task's definition: at the user's sign-in, run command
-// with the highest privileges the user has, never stop it, and ignore a
-// second start while it runs.
+// TaskXML 生成任务定义 XML：用户登录时以最高可用权限运行 command，永不超时终止，
+// 并在已有实例运行时忽略重复启动请求。
 func TaskXML(sid, command string) string {
 	esc := func(s string) string {
 		var b strings.Builder
@@ -81,8 +74,7 @@ func TaskXML(sid, command string) string {
 `
 }
 
-// utf16File is text as Task Scheduler reads an XML file: UTF-16 with a
-// byte order mark.
+// utf16File 将文本编码为任务计划程序所需的 XML 文件格式：带字节序标记（BOM）的 UTF-16。
 func utf16File(text string) []byte {
 	units := utf16.Encode([]rune(text))
 	out := make([]byte, 2, 2+2*len(units))

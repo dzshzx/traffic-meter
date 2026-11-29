@@ -8,35 +8,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Look is what the strip is drawn for: the taskbar's pixels per DIP, its
-// height in pixels, and whether it is dark.
+// Look 描述状态条绘制所需的任务栏参数：每 DIP 像素数（缩放比）、像素高度与是否为深色模式。
 type Look struct {
 	Scale  float32
 	Height int
 	Dark   bool
 }
 
-// Image is a drawing as a layered window takes it: BGRA with premultiplied
-// alpha, the top row first.
+// Image 是供分层窗口使用的图像数据：BGRA 预乘 Alpha 格式，首行为顶部像素。
 type Image struct {
 	Pix  []byte
 	W, H int
 }
 
 const (
-	// fontFamily and fontSize are TrafficMonitor's taskbar font: Microsoft
-	// YaHei at 8 points.
+	// fontFamily 与 fontSize 采用 TrafficMonitor 任务栏字体：8 磅 Microsoft YaHei。
 	fontFamily = "Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
 	fontSize   = 8 * 96.0 / 72
-	// space is the room between columns and at the ends, in DIPs:
-	// TrafficMonitor's item spacing.
+	// space 为列间距与两端留白（单位为 DIP），沿用 TrafficMonitor 的项目间距。
 	space = 3
-	// rowHeight is each of the two rows' height in DIPs, the text centred
-	// in it: TrafficMonitor's two rows at this font take 32 DIPs.
+	// rowHeight 为上下两行各自的高度（单位为 DIP），文字在行内垂直居中；
+	// 在此字体下 TrafficMonitor 两行共占 32 DIP。
 	rowHeight = 16
-	// canvasStep is what the canvas width, in DIPs, is rounded up to: the
-	// canvas is a little wider than the strip and changes size only when
-	// the strip outgrows it or shrinks well inside it.
+	// canvasStep 是画布宽度（单位为 DIP）向上取整的步长：画布略宽于状态条，
+	// 仅在状态条超出或明显缩小时才调整画布尺寸。
 	canvasStep = 64
 )
 
@@ -45,23 +40,20 @@ var (
 	black = ui.RGB(0, 0, 0)
 )
 
-// Painter draws the strip, each time as another frame of one mygo
-// renderer kept for the process: a renderer holds a text system of its
-// own, and the strip is drawn every second. It is for one goroutine, the
-// main thread's.
+// Painter 负责绘制状态条，每次绘制都复用进程内唯一的一个 mygo 渲染器渲染新一帧：
+// 每个渲染器都持有独立的文本系统，而状态条每秒都要重绘。仅限主线程单协程使用。
 type Painter struct {
 	tester *ui.Tester
 	cells  []Cell
 	look   Look
-	// width is the drawing's width in DIPs, found as it is painted.
+	// width 为绘制时测得的状态条宽度（单位为 DIP）。
 	width float32
-	// The renderer's canvas: its size in DIPs and its scale.
+	// 渲染器画布的 DIP 尺寸与缩放比例。
 	canvasW, canvasH int
 	scale            float32
 }
 
-// Draw draws cells for look. It renders one frame, and one more when the
-// canvas has to change width.
+// Draw 按 look 样式绘制 cells。通常渲染一帧；若画布宽度需要调整，则会再渲染一帧。
 func (p *Painter) Draw(cells []Cell, look Look) Image {
 	p.cells, p.look = cells, look
 	h := int(math.Ceil(float64(float32(look.Height) / look.Scale)))
@@ -69,7 +61,7 @@ func (p *Painter) Draw(cells []Cell, look Look) Image {
 		p.canvasW, p.canvasH = 4*canvasStep, h
 		p.tester = ui.NewTester(p.view, p.canvasW, h)
 	}
-	// Each of SetScale, SetSize and Frame renders a frame.
+	// SetScale、SetSize 和 Frame 每次调用都会触发一帧渲染。
 	rendered := false
 	if look.Scale != p.scale {
 		p.scale = look.Scale
@@ -101,10 +93,8 @@ func (p *Painter) view(c *ui.Context) {
 	})
 }
 
-// paint lays the cells out two to a column, each its label followed by its
-// value, every column as wide as its widest cell measured with the sample
-// value (or the real one, where that is wider) so that the columns keep
-// their places as the figures change, and returns the width they take.
+// paint 按每列两项布局各个单元格（标签紧接数值），每列宽度取该列单元格按样本值
+// （或实际值，若实际值更宽）测得的最大宽度，确保数值变化时各列位置稳定，并返回总宽度。
 func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	ink := black
 	if dark {
@@ -117,8 +107,7 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	for col := 0; col*2 < len(cells); col++ {
 		colW := float32(0)
 		for row := 0; row < 2 && col*2+row < len(cells); row++ {
-			// Label and value are one run: a label's trailing space would
-			// not count in a width measured alone.
+			// 标签与数值合并测量：若单独测量标签，末尾空格会被忽略不计。
 			c := cells[col*2+row]
 			y := top + float32(row)*rowHeight
 			vw, _ := pt.RichText(x, y, 0, span(c.Label+c.Value))
@@ -130,10 +119,9 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	return x - r.X
 }
 
-// toBGRA cuts the drawing to w×h pixels and turns it into a layered
-// window's pixels. Where nothing was drawn the alpha becomes 1 of 255: the
-// strip stays invisible there, but a layered window lets the mouse through
-// where alpha is 0, and the strip should take clicks across its width.
+// toBGRA 将绘制结果裁剪为 w×h 像素并转换为分层窗口格式。
+// 无像素绘制处的 Alpha 设为 1/255：视觉上保持透明，但分层窗口在 Alpha 为 0 处会穿透鼠标点击，
+// 设为 1 可保证状态条整块区域都能响应点击。
 func toBGRA(img *image.RGBA, w, h int) Image {
 	w = min(w, img.Rect.Dx())
 	h = min(h, img.Rect.Dy())
@@ -152,8 +140,7 @@ func toBGRA(img *image.RGBA, w, h int) Image {
 	return out
 }
 
-// Over lays the drawing over an opaque background, as the taskbar shows
-// it, for screenshots and previews.
+// Over 将状态条图像叠加到不透明底色上（模拟任务栏实际显示效果），供截图与预览使用。
 func (img Image) Over(bg color.RGBA) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, img.W, img.H))
 	for i := 0; i < len(img.Pix); i += 4 {

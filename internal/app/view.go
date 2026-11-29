@@ -11,16 +11,16 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/strip"
 )
 
-// snapshot is one capture: what the strip, its tooltip and the menu show.
+// snapshot 保存一次采样快照，供状态条、悬停提示与菜单展示。
 type snapshot struct {
 	net   netspeed.Reading
 	hw    sensors.Reading
 	today history.Day
-	// conns are the connections the menu offers.
+	// conns 为菜单中列出的可选网络连接。
 	conns []netspeed.Interface
 }
 
-// values are the strip's figures.
+// values 提取状态条各监控项的格式化显示文本。
 func values(s snapshot) map[strip.Item]string {
 	return map[strip.Item]string{
 		strip.Up:       format.Speed(s.net.UpSpeed),
@@ -41,8 +41,7 @@ func memoryValue(hw sensors.Reading) string {
 	return format.Size(hw.MemUsed)
 }
 
-// tooltip is the strip's tooltip: today's traffic and every figure in
-// full, with the reason beside any that is missing.
+// tooltip 生成状态条的悬停提示：包含今日流量和全部完整读数，缺失项旁附带原因。
 func tooltip(s snapshot) string {
 	var b strings.Builder
 	t := s.today
@@ -72,17 +71,15 @@ func tooltip(s snapshot) string {
 	return b.String()
 }
 
-// connectionChoice is one entry of the connection menu: the description
-// it chooses ("" for the automatic choice), its label and whether it is
-// the one chosen.
+// connectionChoice 表示连接菜单中的一项：对应的适配器描述（空字符串表示自动选择）、
+// 显示标签及当前是否选中。
 type connectionChoice struct {
 	desc, label string
 	checked     bool
 }
 
-// connectionChoices lists the automatic choice, naming the connection it
-// counts now, then the connected interfaces, then the chosen one when it
-// is not connected.
+// connectionChoices 生成连接菜单选项列表：首项为自动选择（附带当前正在统计的连接名称），
+// 随后为当前已连接的网卡，最后在已选连接未连接时追加该连接项。
 func connectionChoices(s snapshot, chosen string) []connectionChoice {
 	auto := "自动选择"
 	if s.net.OK && chosen == "" {
@@ -100,7 +97,7 @@ func connectionChoices(s snapshot, chosen string) []connectionChoice {
 	return out
 }
 
-// connectionName is how the menu and the tooltip name a connection.
+// connectionName 返回连接在菜单与悬停提示中的显示名称。
 func connectionName(i netspeed.Interface) string {
 	if i.Alias == "" || i.Alias == i.Description {
 		return i.Description

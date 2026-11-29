@@ -10,9 +10,8 @@ import (
 	"unsafe"
 )
 
-// TestLiveStrip shows the strip in the real taskbar for a while, for a
-// look and a screenshot: TRAFFICMETER_LIVE=1, and TRAFFICMETER_LIVE_SECONDS
-// for how long (default 8).
+// TestLiveStrip 在真实任务栏中展示状态条一段时间，供目视检查与截图：
+// 需设置 TRAFFICMETER_LIVE=1，并通过 TRAFFICMETER_LIVE_SECONDS 指定持续秒数（默认 8 秒）。
 func TestLiveStrip(t *testing.T) {
 	if os.Getenv("TRAFFICMETER_LIVE") != "1" {
 		t.Skip("TRAFFICMETER_LIVE=1 shows the strip in the taskbar")

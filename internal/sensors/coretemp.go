@@ -1,15 +1,14 @@
 package sensors
 
-// The decoding of Intel's digital thermal sensor readings; the reads are
-// in coretemp_windows.go.
+// Intel 数字热传感器读数的解码逻辑；实际读取位于 coretemp_windows.go。
 
-// tjMax decodes MSR_TEMPERATURE_TARGET.
+// tjMax 解码 MSR_TEMPERATURE_TARGET 寄存器值。
 func tjMax(raw uint64) (float64, bool) {
 	t := (raw >> 16) & 0xFF
 	return float64(t), t > 0
 }
 
-// coreTemperature decodes IA32_THERM_STATUS against TjMax.
+// coreTemperature 根据 TjMax 解码 IA32_THERM_STATUS 寄存器值。
 func coreTemperature(raw uint64, tj float64) (float64, bool) {
 	if raw&(1<<31) == 0 {
 		return 0, false
@@ -17,8 +16,7 @@ func coreTemperature(raw uint64, tj float64) (float64, bool) {
 	return tj - float64((raw>>16)&0x7F), true
 }
 
-// summarize is the average and the hottest of the cores' temperatures; ok
-// is false when there are none.
+// summarize 计算全部核心温度的平均值与最高温度；若切片为空则 ok 为 false。
 func summarize(temps []float64) (s sample, ok bool) {
 	if len(temps) == 0 {
 		return sample{}, false

@@ -13,11 +13,10 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/atomicfile"
 )
 
-// header is the first line of the app's file. Each line after it is one
-// day: date, bytes sent, bytes received.
+// header 是历史流量文件的首行标题。其后每行记录一天的数据：日期、发送字节数、接收字节数。
 const header = "date,up_bytes,down_bytes"
 
-// Read parses the app's file.
+// Read 解析本应用的历史流量文件。
 func Read(r io.Reader) (*Store, error) {
 	s := New()
 	sc := bufio.NewScanner(r)
@@ -69,7 +68,7 @@ func parseLine(text string) (Day, error) {
 	return Day{Date: DateOf(t), Up: up, Down: down}, nil
 }
 
-// Write writes the store in the app's format, oldest day first.
+// Write 按本应用格式从最早日期开始写出历史记录。
 func (s *Store) Write(w io.Writer) error {
 	bw := bufio.NewWriter(w)
 	fmt.Fprintln(bw, header)
@@ -79,26 +78,24 @@ func (s *Store) Write(w io.Writer) error {
 	return bw.Flush()
 }
 
-// Source says which file Load read.
+// Source 表示 Load 实际读取的文件来源。
 type Source int
 
 const (
-	// Empty: neither the file nor its backup exists; the store is new.
+	// Empty 表示主文件与备份文件均不存在，Store 为新建空记录。
 	Empty Source = iota
-	// Primary: the file itself.
+	// Primary 表示读取自历史记录主文件。
 	Primary
-	// Backup: the file was missing or unreadable and its backup was read.
+	// Backup 表示主文件缺失或损坏，已回退读取备份文件。
 	Backup
 )
 
-// BackupPath is where Save keeps the previous version of path.
+// BackupPath 返回 Save 用于保存上一版本备份的路径。
 func BackupPath(path string) string { return path + ".bak" }
 
-// Load reads the store at path, or its backup when path is missing or
-// does not parse. A file that does not parse is renamed aside (path plus
-// ".broken-" and a timestamp) so that the next Save cannot overwrite what
-// may still be recovered from it; err is non-nil only when there was data
-// and none of it could be read.
+// Load 读取 path 处的历史记录；若主文件缺失或无法解析，则尝试读取备份文件。
+// 无法解析的主文件会被重命名移出（在 path 后追加 ".broken-" 与时间戳），
+// 以免下次 Save 覆盖尚可抢救的数据；仅当原本存在数据但全部无法读取时 err 才非 nil。
 func Load(path string, now time.Time) (*Store, Source, error) {
 	s, errPrimary := loadFile(path)
 	if errPrimary == nil {
@@ -129,9 +126,8 @@ func loadFile(path string) (*Store, error) {
 	return Read(f)
 }
 
-// Save writes the store to path without ever leaving it half written,
-// keeping the current file as the backup (package atomicfile): a crash at
-// any point leaves the file or its backup whole.
+// Save 将 Store 原子写入 path，同时把原文件保留为备份（见 atomicfile 包）：
+// 无论在何时崩溃，主文件或备份文件至少有一份完整可用。
 func Save(path string, s *Store) error {
 	return atomicfile.Write(path, BackupPath(path), s.Write)
 }

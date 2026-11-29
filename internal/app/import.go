@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/history"
 )
 
-// importInto merges TrafficMonitor's history file at path into s.
+// importInto 将指定路径的 TrafficMonitor 历史文件合并写入 s。
 func importInto(s *history.Store, path string) (history.MergeResult, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -24,12 +24,12 @@ func importInto(s *history.Store, path string) (history.MergeResult, error) {
 	return s.Merge(days), nil
 }
 
-// importedEvent is the event log's line for an import.
+// importedEvent 生成导入操作写入事件日志的文本行。
 func importedEvent(path string, r history.MergeResult) string {
 	return "已从 " + path + " 导入 TrafficMonitor 历史流量：" + describeMerge(r)
 }
 
-// describeMerge says what an import changed.
+// describeMerge 概述一次导入对历史记录的变更情况。
 func describeMerge(r history.MergeResult) string {
 	return fmt.Sprintf("新增 %d 天，更新 %d 天，%d 天已有不变", r.Added, r.Raised, r.Kept)
 }

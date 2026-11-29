@@ -1,7 +1,6 @@
-// Package format writes the readings the way the taskbar shows them. The
-// rules are TrafficMonitor's for the settings this app keeps fixed: speeds
-// in bytes, in the short form ("21K/s"), the unit picked by size, no space
-// between a value and its unit. A value that is not there reads "--".
+// Package format 按任务栏显示规则格式化各类读数。规则与本应用固定采用的
+// TrafficMonitor 设置一致：网速以字节为单位采用简写形式（"21K/s"），
+// 按数值大小自动选定单位，数值与单位之间不留空格；缺失值显示为 "--"。
 package format
 
 import (
@@ -16,11 +15,11 @@ const (
 	tib = 1024 * gib
 )
 
-// Missing stands for a value the sensor does not have.
+// Missing 表示传感器暂无读数时的占位文本。
 const Missing = "--"
 
-// Speed is a rate in bytes a second: tenths of a K below 10K, whole K below
-// 1000K, tenths of an M below 1000M, hundredths of a G above.
+// Speed 格式化每秒字节速率：10K 以下保留一位小数，1000K 以下取整 K，
+// 1000M 以下保留一位小数 M，以上保留两位小数 G。
 func Speed(bytesPerSecond uint64) string {
 	v := float64(bytesPerSecond)
 	switch {
@@ -34,8 +33,8 @@ func Speed(bytesPerSecond uint64) string {
 	return fmt.Sprintf("%.2fG/s", v/gib)
 }
 
-// Temperature is whole degrees Celsius, cut rather than rounded; zero and
-// below read as missing, as a sensor that reads nothing reports zero.
+// Temperature 格式化整摄氏度（截断而非四舍五入）；零度及以下视为缺失，
+// 因为无读数的传感器会返回零。
 func Temperature(celsius float64, ok bool) string {
 	if !ok || celsius <= 0 {
 		return Missing + "°C"
@@ -43,7 +42,7 @@ func Temperature(celsius float64, ok bool) string {
 	return strconv.Itoa(int(celsius)) + "°C"
 }
 
-// Frequency is gigahertz with two decimals.
+// Frequency 格式化为保留两位小数的 GHz 频率。
 func Frequency(ghz float64, ok bool) string {
 	if !ok || ghz < 0 {
 		return Missing + "GHz"
@@ -51,7 +50,7 @@ func Frequency(ghz float64, ok bool) string {
 	return fmt.Sprintf("%.2fGHz", ghz)
 }
 
-// Percent is a whole percentage.
+// Percent 格式化为整数百分比。
 func Percent(p float64, ok bool) string {
 	if !ok || p < 0 {
 		return Missing + "%"
@@ -59,8 +58,7 @@ func Percent(p float64, ok bool) string {
 	return fmt.Sprintf("%.0f%%", p)
 }
 
-// Size is an amount of data without a space before the unit, as the
-// taskbar shows memory and today's traffic: "49.83GB".
+// Size 格式化数据量且单位前不留空格，用于任务栏显示内存与今日流量（如 "49.83GB"）。
 func Size(bytes uint64) string {
 	v := float64(bytes)
 	switch {
@@ -76,8 +74,7 @@ func Size(bytes uint64) string {
 	return fmt.Sprintf("%.2fTB", v/tib)
 }
 
-// Amount is an amount of data for lists and the tooltip, with a space
-// before the unit: whole KB below a megabyte, then two decimals.
+// Amount 格式化用于列表与悬停提示的数据量，单位前带空格：1MB 以下显示整 KB，以上保留两位小数。
 func Amount(bytes uint64) string {
 	v := float64(bytes)
 	switch {

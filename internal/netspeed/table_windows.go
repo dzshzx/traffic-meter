@@ -8,10 +8,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// InterfaceAndOperStatusFlags bit of a filter driver's layer.
+// InterfaceAndOperStatusFlags 中标记过滤驱动层的位。
 const filterInterfaceFlag = 0x2
 
-// ReadTable reads the system's interface table with 64-bit counters.
+// ReadTable 读取系统 64 位计数器网卡表。
 func ReadTable() ([]Interface, error) {
 	var t *windows.MibIfTable2
 	if err := windows.GetIfTable2Ex(windows.MibIfEntryNormal, &t); err != nil {

@@ -16,17 +16,16 @@ import (
 	thirdparty "github.com/dzshzx/traffic-meter/third_party"
 )
 
-// Intel's digital thermal sensor, read per core through PawnIO's IntelMSR
-// module.
+// 通过 PawnIO 的 IntelMSR 模块逐核心读取 Intel 数字热传感器。
 const (
-	// msrThermStatus is IA32_THERM_STATUS: bit 31 says the reading is
-	// valid; bits 22:16 are how many degrees the core is below TjMax.
+	// msrThermStatus 为 IA32_THERM_STATUS：第 31 位表示读数有效；
+	// 第 22:16 位表示当前核心距离 TjMax 的温差（摄氏度）。
 	msrThermStatus = 0x19C
-	// msrTemperatureTarget is MSR_TEMPERATURE_TARGET: bits 23:16 are TjMax.
+	// msrTemperatureTarget 为 MSR_TEMPERATURE_TARGET：第 23:16 位为 TjMax。
 	msrTemperatureTarget = 0x1A2
 )
 
-// Why the CPU temperature is missing, as the tooltip says it.
+// CPU 温度缺失原因，直接用于悬停提示展示。
 var (
 	errNoPawnIO      = errors.New("未安装 PawnIO 驱动")
 	errNoPawnIOLib   = errors.New("PawnIO 安装目录缺少 PawnIOLib.dll")
@@ -37,12 +36,11 @@ var (
 	errNoValidCore   = errors.New("未读到有效的核心温度")
 )
 
-// pawnIOUninstallKey is where PawnIO records its installation; its folder
-// is not on PATH and this program does not change PATH.
+// pawnIOUninstallKey 是 PawnIO 记录安装路径的注册表项；其目录不在 PATH 中，
+// 本程序也不会修改 PATH。
 const pawnIOUninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO`
 
-// hresultAccessDenied is E_ACCESSDENIED: PawnIO's device admits only SYSTEM
-// and administrators.
+// hresultAccessDenied 即 E_ACCESSDENIED：PawnIO 设备仅允许 SYSTEM 与管理员访问。
 const hresultAccessDenied = -2147024891
 
 var (
@@ -54,18 +52,17 @@ var (
 	readMSRFunction               = []byte("ioctl_read_msr\x00")
 )
 
-// relationProcessorCore is RelationProcessorCore.
+// relationProcessorCore 对应 Windows 常量 RelationProcessorCore。
 const relationProcessorCore uint32 = 0
 
-// groupAffinity is GROUP_AFFINITY.
+// groupAffinity 对应 Windows 结构体 GROUP_AFFINITY。
 type groupAffinity struct {
 	mask     uintptr
 	group    uint16
 	reserved [3]uint16
 }
 
-// coreTempDevice reads every core's temperature through an open PawnIO
-// handle with the IntelMSR module loaded.
+// coreTempDevice 通过已加载 IntelMSR 模块的 PawnIO 句柄读取各核心温度。
 type coreTempDevice struct {
 	lib   *pawnIOLib
 	cores []groupAffinity
@@ -134,8 +131,8 @@ func (d *coreTempDevice) read() (sample, error) {
 	return sample{}, errNoValidCore
 }
 
-// readOn reads an MSR on one core: the thread is pinned to the core's
-// first logical processor for the read, then given its affinity back.
+// readOn 在指定物理核心上读取 MSR：先将当前线程绑定到该核心的首个逻辑处理器，
+// 读取完成后再恢复原有的亲和性掩码。
 func (d *coreTempDevice) readOn(core groupAffinity, msr uint32) (uint64, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -151,8 +148,7 @@ func (d *coreTempDevice) readOn(core groupAffinity, msr uint32) (uint64, error) 
 
 func (d *coreTempDevice) close() { d.lib.close() }
 
-// processorCores lists the physical cores, each as the affinity of its
-// logical processors.
+// processorCores 列出所有物理核心及其逻辑处理器亲和性掩码。
 func processorCores() ([]groupAffinity, error) {
 	var size uint32
 	_, _, _ = procGetLogicalProcessorInfoEx.Call(uintptr(relationProcessorCore), 0, uintptr(unsafe.Pointer(&size)))
@@ -163,9 +159,9 @@ func processorCores() ([]groupAffinity, error) {
 	if r, _, err := procGetLogicalProcessorInfoEx.Call(uintptr(relationProcessorCore), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
 		return nil, fmt.Errorf("GetLogicalProcessorInformationEx: %w", err)
 	}
-	// SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX: Relationship and Size, then
-	// PROCESSOR_RELATIONSHIP: Flags, EfficiencyClass, 20 reserved bytes,
-	// GroupCount at 30 and the GROUP_AFFINITY array at 32.
+	// SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX 内存布局：先是 Relationship 与 Size，
+	// 紧接 PROCESSOR_RELATIONSHIP（Flags、EfficiencyClass、20 字节保留字段、
+	// 偏移 30 处的 GroupCount 以及偏移 32 处的 GROUP_AFFINITY 数组）。
 	var cores []groupAffinity
 	for off := uint32(0); off+48 <= size; {
 		rec := buf[off:]
@@ -197,8 +193,8 @@ func isIntel() bool {
 	return err == nil && v == "GenuineIntel"
 }
 
-// loadModule is IntelMSR.bin from beside the executable when there is one,
-// else the embedded copy: the LGPL lets the user replace it.
+// loadModule 优先加载可执行文件同目录下的 IntelMSR.bin，不存在时回退至内嵌副本：
+// 按 LGPL 要求允许用户自行替换。
 func loadModule() ([]byte, error) {
 	if exe, err := os.Executable(); err == nil {
 		beside := filepath.Join(filepath.Dir(exe), thirdparty.IntelMSRFileName)
@@ -209,13 +205,13 @@ func loadModule() ([]byte, error) {
 	return thirdparty.IntelMSR, nil
 }
 
-// PawnIOInstalled reports whether the PawnIO driver is installed.
+// PawnIOInstalled 报告系统是否已安装 PawnIO 驱动。
 func PawnIOInstalled() bool {
 	_, ok := pawnIOInstallDir()
 	return ok
 }
 
-// pawnIOLib is PawnIOLib.dll's C interface; every call returns an HRESULT.
+// pawnIOLib 封装 PawnIOLib.dll 的 C 接口；所有调用均返回 HRESULT。
 type pawnIOLib struct {
 	open, load, execute, closeProc *windows.Proc
 	handle                         uintptr

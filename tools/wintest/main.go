@@ -1,7 +1,6 @@
-// wintest runs the module's tests on the Windows host of this WSL machine:
-// it cross-compiles each package's test binary and runs it from a fresh
-// directory under %TEMP%\traffic-meter-dev, which Kaspersky leaves alone.
-// Run it from the repository root: go run ./tools/wintest
+// Command wintest 在当前 WSL 宿主的 Windows 上运行本模块测试：
+// 将各包的测试二进制交叉编译后，复制到卡巴斯基排除的 %TEMP%\traffic-meter-dev 新建目录中运行。
+// 在仓库根目录执行：go run ./tools/wintest
 package main
 
 import (
@@ -35,7 +34,7 @@ func run(stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(stdout, "测试目录:", src)
-	// Tests read files by paths relative to their package, so copy the tree.
+	// 测试会按包相对路径读取文件，因此完整复制受跟踪目录树。
 	if err := copyTracked(src); err != nil {
 		return err
 	}
@@ -75,10 +74,10 @@ func run(stdout io.Writer) error {
 	return nil
 }
 
-// devDir is %TEMP%\traffic-meter-dev as a WSL path.
+// devDir 返回 %TEMP%\traffic-meter-dev 对应的 WSL 路径。
 func devDir() (string, error) {
 	cmd := exec.Command("/mnt/c/Windows/System32/cmd.exe", "/c", "echo %TEMP%")
-	cmd.Dir = "/mnt/c" // cmd.exe refuses a Linux working directory
+	cmd.Dir = "/mnt/c" // cmd.exe 不接受 Linux 工作目录
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("读 Windows 的 %%TEMP%%：%w", err)
@@ -135,7 +134,7 @@ func copyTracked(dst string) error {
 	return nil
 }
 
-// testPackage builds the package's tests for Windows and runs them in dir.
+// testPackage 为 Windows 平台编译指定包的测试并在 dir 中运行。
 func testPackage(rel, dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

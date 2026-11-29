@@ -8,13 +8,10 @@ import (
 	"time"
 )
 
-// ReadTrafficMonitor parses TrafficMonitor's history_traffic.dat into days,
-// oldest first, with the rules TrafficMonitor reads it by. The first line
-// ("lines: ...") is a count and is skipped. Each line after it is
-// "YYYY/MM/DD up/down" in kilobytes of 1024 bytes; a line without the slash
-// after the date is from versions that kept one total, which TrafficMonitor
-// counts as received. Lines too short, with an impossible date or with no
-// traffic are skipped, and days that appear twice are added up.
+// ReadTrafficMonitor 按 TrafficMonitor 的解析规则将 history_traffic.dat 解析为按日期升序排列的记录。
+// 首行（"lines: ..."）为行数记录，直接跳过；其后每行格式为 "YYYY/MM/DD up/down"（单位为 1024 字节 KB）。
+// 若日期后缺少斜杠，说明来自仅记录总量的旧版文件，TrafficMonitor 会将其整体计入接收流量。
+// 过短、日期无效或流量为零的行会被跳过，同一天出现多次则累加合并。
 func ReadTrafficMonitor(r io.Reader) ([]Day, error) {
 	s := New()
 	sc := bufio.NewScanner(r)

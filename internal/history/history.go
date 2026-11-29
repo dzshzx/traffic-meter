@@ -1,10 +1,8 @@
-// Package history keeps the traffic of each day: the bytes the counted
-// connection sent and received, by local date. It reads and writes the
-// app's own file, imports TrafficMonitor's history_traffic.dat, and adds
-// days up into weeks, months, quarters and years for the history window.
+// Package history 按本地日期维护每日流量记录（统计连接发送与接收的字节数），
+// 负责读写本应用历史文件、导入 TrafficMonitor 的 history_traffic.dat，
+// 以及按周、月、季度和年汇总供历史窗口展示。
 //
-// A Store is safe for use by several goroutines: the capture loop adds to
-// today while the window reads.
+// Store 支持多协程并发安全使用：采集循环向今日累加流量时，历史窗口可同时读取。
 package history
 
 import (
@@ -13,31 +11,31 @@ import (
 	"time"
 )
 
-// Date is a calendar day.
+// Date 表示一个日历日期。
 type Date struct {
 	Year  int
 	Month time.Month
 	Day   int
 }
 
-// DateOf is the local calendar day of t.
+// DateOf 返回时间 t 对应的本地日历日期。
 func DateOf(t time.Time) Date {
 	y, m, d := t.Date()
 	return Date{y, m, d}
 }
 
-// midnight is d at 00:00 UTC, for day arithmetic free of time zones.
+// midnight 返回 d 对应日期的 UTC 00:00，以便在不受时区影响下计算星期与年积日。
 func (d Date) midnight() time.Time {
 	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC)
 }
 
-// Weekday is the day of the week of d.
+// Weekday 返回 d 对应的星期几。
 func (d Date) Weekday() time.Weekday { return d.midnight().Weekday() }
 
-// YearDay is the day of the year, 1 on 1 January.
+// YearDay 返回 d 在一年中的第几天，1 月 1 日为 1。
 func (d Date) YearDay() int { return d.midnight().YearDay() }
 
-// Before reports whether d comes before o.
+// Before 报告日期 d 是否早于 o。
 func (d Date) Before(o Date) bool {
 	if d.Year != o.Year {
 		return d.Year < o.Year
@@ -48,10 +46,10 @@ func (d Date) Before(o Date) bool {
 	return d.Day < o.Day
 }
 
-// String is the date as the file writes and reads it: 2026-11-20.
+// String 返回历史文件读写所用的日期格式（例如 2026-11-20）。
 func (d Date) String() string { return d.midnight().Format(time.DateOnly) }
 
-// valid reports whether d names a real day.
+// valid 报告 d 是否为合法的公历日期。
 func (d Date) valid() bool {
 	if d.Year < 1900 || d.Year > 3000 || d.Month < 1 || d.Month > 12 || d.Day < 1 {
 		return false
@@ -59,28 +57,27 @@ func (d Date) valid() bool {
 	return DateOf(d.midnight()) == d
 }
 
-// Day is one day's traffic in bytes.
+// Day 表示单日流量（单位为字节）。
 type Day struct {
 	Date     Date
 	Up, Down uint64
 }
 
-// Total is what the day sent and received together.
+// Total 返回该日上传与下载字节数之和。
 func (d Day) Total() uint64 { return d.Up + d.Down }
 
-// Store holds the traffic of each day.
+// Store 保存每日流量记录。
 type Store struct {
 	mu   sync.Mutex
 	days map[Date]Day
-	// version counts the changes, so that a saver can tell whether there
-	// is anything new to write.
+	// version 记录变更次数，供保存逻辑判断是否有新内容需要写盘。
 	version uint64
 }
 
-// New is an empty store.
+// New 创建一个空的 Store。
 func New() *Store { return &Store{days: map[Date]Day{}} }
 
-// Add counts traffic on date.
+// Add 向指定日期累加流量。
 func (s *Store) Add(date Date, up, down uint64) {
 	if up == 0 && down == 0 {
 		return
@@ -95,14 +92,14 @@ func (s *Store) Add(date Date, up, down uint64) {
 	s.version++
 }
 
-// Version changes whenever the store does.
+// Version 随 Store 内容每次变化而递增。
 func (s *Store) Version() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.version
 }
 
-// Get is the traffic of date, zero when none was counted.
+// Get 返回指定日期的流量记录；无记录时返回零值。
 func (s *Store) Get(date Date) Day {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -112,7 +109,7 @@ func (s *Store) Get(date Date) Day {
 	return Day{Date: date}
 }
 
-// Days is every day with traffic, oldest first.
+// Days 返回所有包含流量的日期记录，按日期从早到晚排序。
 func (s *Store) Days() []Day {
 	s.mu.Lock()
 	out := make([]Day, 0, len(s.days))
@@ -124,17 +121,15 @@ func (s *Store) Days() []Day {
 	return out
 }
 
-// MergeResult counts what a merge changed.
+// MergeResult 统计一次合并操作带来的变更。
 type MergeResult struct {
-	// Added days were not in the store; Raised days had less traffic in it
-	// than in the merged data; Kept days had at least as much already.
+	// Added 为原记录中不存在的新增天数；Raised 为原记录小于导入值而被更新的天数；
+	// Kept 为原记录已不小于导入值而保持不变的天数。
 	Added, Raised, Kept int
 }
 
-// Merge takes days from another record of the same connection. A day it
-// already holds keeps the larger figure of each direction, so merging the
-// same data twice changes nothing, and a day counted both by the other
-// program and by this one (while both ran) is not counted twice.
+// Merge 合并同一连接的另一份历史记录。若某天已有记录，则上下行分别取较大值；
+// 因此重复合并相同数据不会产生变化，两款程序同时运行时同一天的流量也不会被重复累加。
 func (s *Store) Merge(days []Day) MergeResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()

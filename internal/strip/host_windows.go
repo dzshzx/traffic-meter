@@ -11,17 +11,13 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The strip's window is a layered child of the taskbar (Shell_TrayWnd),
-// placed just left of the notification area as TrafficMonitor places its
-// own on Windows 11. A child of another process's window shares input
-// with that process's thread, so a thread that stops answering freezes
-// the taskbar: the window lives on a thread of its own that only ever
-// places the window and copies finished pictures into it. Drawing,
-// sampling and everything that can wait happen elsewhere.
+// 状态条窗口是任务栏（Shell_TrayWnd）的分层子窗口，放置在通知区域左侧，
+// 位置与 Windows 11 上的 TrafficMonitor 一致。跨进程子窗口会与宿主进程线程共享输入队列，
+// 任一线程卡死都会冻结整个任务栏：因此状态条窗口运行在独立线程上，
+// 该线程只负责定位窗口与拷贝已绘制好的位图；绘制、采样等可能耗时的工作均在别处完成。
 //
-// Each picture checks the window first: when Explorer restarts, the old
-// taskbar takes the window with it, and the next picture makes a new one
-// in the new taskbar.
+// 每次贴图前都会先检查窗口状态：Explorer 重启时旧任务栏会一并销毁子窗口，
+// 下次贴图时会在新任务栏中重建窗口。
 
 var (
 	user32                  = windows.NewLazySystemDLL("user32.dll")
@@ -101,9 +97,8 @@ const (
 	ttmActivate    = wmUser + 1
 	ttdtAutoPop    = 2
 
-	// fallbackRightSpace is the room in DIPs left of the right end of the
-	// taskbar when the notification area cannot be found:
-	// TrafficMonitor's default.
+	// fallbackRightSpace 是找不到通知区域时距离任务栏右端的预留 DIP 宽度，
+	// 沿用 TrafficMonitor 的默认值。
 	fallbackRightSpace = 280
 )
 
@@ -129,7 +124,7 @@ type msg struct {
 	private uint32
 }
 
-// toolInfo is TTTOOLINFOW.
+// toolInfo 对应 Windows 结构体 TTTOOLINFOW。
 type toolInfo struct {
 	size     uint32
 	flags    uint32
@@ -142,16 +137,15 @@ type toolInfo struct {
 	reserved uintptr
 }
 
-// Callbacks are what the strip's clicks do. Each runs on a goroutine of
-// its own, so that the strip's thread never waits for it, and the tooltip
-// is off until it returns: one that shows a menu returns once the menu is
-// closed, and the tooltip does not come back on top of the menu.
+// Callbacks 定义状态条上的点击回调。每个回调都在独立协程中执行，
+// 避免阻塞状态条线程，并在回调返回前关闭悬停提示：这样展示右键菜单时
+// 菜单关闭后回调才会返回，悬停提示就不会盖在菜单上方。
 type Callbacks struct {
 	DoubleClick func()
 	RightClick  func()
 }
 
-// Host is the strip's window and its thread.
+// Host 管理状态条窗口及其专属线程。
 type Host struct {
 	cb     Callbacks
 	thread uint32
@@ -161,28 +155,26 @@ type Host struct {
 	image *Image
 	tip   string
 
-	// The window's state, on its thread only.
+	// 以下窗口状态仅在窗口线程中访问。
 	hwnd, tooltip uintptr
 	placed        rect
 	shownTip      string
 	tipText       []uint16
-	// surface is the bitmap the pictures are copied into, kept while
-	// their size stays.
+	// surface 保存接收图像拷贝的位图；只要尺寸未变就一直复用。
 	surface surface
 }
 
-// surface is a memory DC with a top-down 32-bit DIB selected into it.
+// surface 封装一个内存 DC 及其选入的自顶向下 32 位 DIB 位图。
 type surface struct {
 	dc, bitmap, old uintptr
 	bits            []byte
 	w, h            int
 }
 
-// host is the one Host: the window procedure finds it here.
+// host 为全局唯一的 Host 实例，供窗口过程回调查找。
 var host *Host
 
-// Start starts the strip's thread. The window appears with the first
-// picture.
+// Start 启动状态条线程。窗口会在收到首帧图像时创建并显示。
 func Start(cb Callbacks) *Host {
 	h := &Host{cb: cb, ready: make(chan struct{})}
 	host = h
@@ -191,7 +183,7 @@ func Start(cb Callbacks) *Host {
 	return h
 }
 
-// Show puts img in the taskbar and makes tip the strip's tooltip.
+// Show 在任务栏上显示 img，并将状态条悬停提示更新为 tip。
 func (h *Host) Show(img Image, tip string) {
 	h.mu.Lock()
 	h.image, h.tip = &img, tip
@@ -199,13 +191,12 @@ func (h *Host) Show(img Image, tip string) {
 	_, _, _ = procPostThreadMessage.Call(uintptr(h.thread), wmShow, 0, 0)
 }
 
-// Close removes the strip and ends its thread.
+// Close 移除状态条并结束其线程。
 func (h *Host) Close() {
 	_, _, _ = procPostThreadMessage.Call(uintptr(h.thread), wmQuit, 0, 0)
 }
 
-// Taskbar reads what the strip is drawn for; ok is false while there is
-// no taskbar, as while Explorer restarts.
+// Taskbar 读取绘制状态条所需的任务栏参数；当任务栏不存在（例如 Explorer 正在重启）时 ok 为 false。
 func Taskbar() (Look, bool) {
 	tb := taskbar()
 	if tb == 0 {
@@ -225,8 +216,7 @@ func taskbar() uintptr {
 	return tb
 }
 
-// taskbarDark reads whether the taskbar is in the dark mode: Windows
-// keeps the taskbar's mode as the "system" one.
+// taskbarDark 读取任务栏是否处于深色模式：Windows 将任务栏的主题模式记为“系统”主题。
 func taskbarDark() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
 	if err != nil {
@@ -241,7 +231,7 @@ func (h *Host) loop() {
 	runtime.LockOSThread()
 	h.thread = windows.GetCurrentThreadId()
 	var m msg
-	// A thread has a message queue once it asks for a message.
+	// 线程调用一次消息查询后，系统才会为其建立消息队列。
 	_, _, _ = procPeekMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmNoRemove)
 	registerClass()
 	close(h.ready)
@@ -316,8 +306,7 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	return r
 }
 
-// run calls a click's callback on a goroutine with the tooltip off until
-// it returns.
+// run 在独立协程中执行点击回调，并在回调返回前关闭悬停提示。
 func (h *Host) run(fn func()) {
 	if fn == nil {
 		return
@@ -329,7 +318,7 @@ func (h *Host) run(fn func()) {
 	}()
 }
 
-// present shows the latest picture, making or moving the window first.
+// present 展示最新图像，必要时先创建或调整窗口位置。
 func (h *Host) present() {
 	h.mu.Lock()
 	img, tip := h.image, h.tip
@@ -353,7 +342,7 @@ func (h *Host) present() {
 	h.setTip(tip)
 }
 
-// alive reports whether the window is still there, in this taskbar.
+// alive 报告状态条窗口是否仍存活于当前任务栏中。
 func (h *Host) alive(tb uintptr) bool {
 	if h.hwnd == 0 {
 		return false
@@ -393,13 +382,12 @@ func (h *Host) destroy() {
 	h.forget()
 }
 
-// forget drops the window's state once the window is gone.
+// forget 在窗口销毁后清空窗口状态字段。
 func (h *Host) forget() {
 	h.hwnd, h.tooltip, h.shownTip, h.placed = 0, 0, "", rect{}
 }
 
-// place puts the window left of the notification area, centred on the
-// taskbar's height, and on top of the taskbar's other children.
+// place 将窗口放到通知区域左侧、任务栏垂直居中位置，并置于任务栏其他子窗口之上。
 func (h *Host) place(tb uintptr, img *Image) {
 	var bar, notify rect
 	_, _, _ = procGetWindowRect.Call(tb, uintptr(unsafe.Pointer(&bar)))
@@ -423,7 +411,7 @@ func (h *Host) place(tb uintptr, img *Image) {
 	h.placed = want
 }
 
-// blit copies the picture into the layered window.
+// blit 将图像像素拷贝并提交到分层窗口。
 func (h *Host) blit(img *Image) {
 	sf := &h.surface
 	if sf.w != img.W || sf.h != img.H {
@@ -481,7 +469,7 @@ func (h *Host) toolInfo(text string) toolInfo {
 	return ti
 }
 
-// activateTip turns the tooltip on or off; off also hides it.
+// activateTip 启用或禁用悬停提示；禁用时同时隐藏当前已显示的提示框。
 func (h *Host) activateTip(on bool) {
 	if h.tooltip == 0 {
 		return

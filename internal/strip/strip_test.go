@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// values is what the strip showed on the maintainer's taskbar.
+// values 取自维护者真实任务栏上的显示数据。
 func values() map[Item]string {
 	return map[Item]string{
 		Up: "21K/s", Down: "14K/s", CPUTemp: "51°C", GPUTemp: "31°C",
@@ -40,8 +40,7 @@ func TestCellsFollowTheStripOrder(t *testing.T) {
 	}
 }
 
-// with is the cells with each value replaced by what value makes of its
-// cell.
+// with 返回副本切片，并用 value 函数生成的新值替换每个单元格的显示值。
 func with(cells []Cell, value func(Cell) string) []Cell {
 	out := slices.Clone(cells)
 	for i := range out {
@@ -50,12 +49,9 @@ func with(cells []Cell, value func(Cell) string) []Cell {
 	return out
 }
 
-// The strip is as wide as its samples while every value fits its own, and
-// wider once one does not. The values here are made from the samples (the
-// sample, the sample less its first character, the sample twice): they
-// compare the same way in whatever font this machine draws with. Whether
-// the figures the strip really shows fit their samples depends on the
-// taskbar's fonts, which only Windows has: width_windows_test.go.
+// 只要所有显示值都不超出各自样本宽度，状态条宽度就等于样本总宽；一旦有值超出便随之变宽。
+// 本测试中的对比值均由样本构造（原样本、去掉首字符的样本、双倍样本），因此无论当前机器使用何种字体，
+// 宽度比较结果都一致。实际显示数值能否装入各自样本取决于任务栏字体，仅 Windows 环境具备该字体（见 width_windows_test.go）。
 func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	var p Painter
 	look := Look{Scale: 1.5, Height: 72, Dark: true}
@@ -71,7 +67,7 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	if wide := p.Draw(with(cells, func(c Cell) string { return c.Sample + c.Sample }), look); wide.W <= a.W {
 		t.Fatalf("values twice their samples %d wide, the samples %d", wide.W, a.W)
 	}
-	// Fewer items: a narrower strip.
+	// 显示项更少时，状态条应更窄。
 	if two := p.Draw(Cells([]Item{Up, Down}, values(), memTotal), look); two.W >= a.W {
 		t.Fatalf("two items %d wide, six %d", two.W, a.W)
 	}
@@ -95,8 +91,7 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	writePreview(t, "strip-light.png", p.Draw(cells, look), color.RGBA{0xee, 0xee, 0xee, 255})
 }
 
-// writePreview saves the drawing as a PNG over the taskbar's colour bg in
-// TRAFFICMETER_PREVIEW_DIR, when it is set, for a look.
+// writePreview 在设置了 TRAFFICMETER_PREVIEW_DIR 时将绘制结果叠加任务栏底色 bg 保存为 PNG，供外观确认。
 func writePreview(t *testing.T, name string, img Image, bg color.RGBA) {
 	dir := os.Getenv("TRAFFICMETER_PREVIEW_DIR")
 	if dir == "" {

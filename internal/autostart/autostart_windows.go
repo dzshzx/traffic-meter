@@ -18,13 +18,11 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/winapp"
 )
 
-// ErrNotElevated is returned by the changes that only an elevated process
-// may make.
+// ErrNotElevated 在仅提权进程可执行的操作被普通进程调用时返回。
 var ErrNotElevated = errors.New("需要以管理员身份运行")
 
-// InstallPath is the protected copy the task runs. The folder comes from
-// the system, not from the environment, which the user's own processes
-// can set for the elevated one.
+// InstallPath 返回登录任务启动的受保护程序路径。目录路径直接向系统查询，
+// 不从环境变量读取，以免普通权限进程通过修改环境变量影响提权进程。
 func InstallPath() string {
 	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
@@ -33,8 +31,7 @@ func InstallPath() string {
 	return filepath.Join(root, FolderName, ExeName)
 }
 
-// Enabled reports whether the user's task is registered and its copy is
-// in place.
+// Enabled 返回当前用户的登录自启任务是否已注册且程序副本存在。
 func Enabled() bool {
 	sid, err := winapp.UserSID()
 	if err != nil {
@@ -46,8 +43,7 @@ func Enabled() bool {
 	return schtasks("/Query", "/TN", TaskName(sid)) == nil
 }
 
-// Enable copies the running executable to InstallPath and registers the
-// task to run it at sign-in.
+// Enable 将当前可执行文件复制到 InstallPath，并注册登录自启任务。
 func Enable() error {
 	if !winapp.IsElevated() {
 		return ErrNotElevated
@@ -67,8 +63,8 @@ func Enable() error {
 	return schtasks("/Create", "/TN", TaskName(sid), "/XML", xmlPath, "/F")
 }
 
-// Disable deletes the task and the copy. A copy that is running stays
-// until it exits; it is renamed aside and goes with the next install.
+// Disable 删除登录任务与安装副本。正在运行的副本会保留到退出为止：
+// 先改名移到一旁，待下次安装时清理。
 func Disable() error {
 	if !winapp.IsElevated() {
 		return ErrNotElevated
@@ -85,7 +81,7 @@ func Disable() error {
 	return removeCopy()
 }
 
-// Start runs the task now, as sign-in would.
+// Start 立即触发登录任务，启动方式与用户登录时相同。
 func Start() error {
 	sid, err := winapp.UserSID()
 	if err != nil {
@@ -94,9 +90,8 @@ func Start() error {
 	return schtasks("/Run", "/TN", TaskName(sid))
 }
 
-// install puts a copy of the running executable at InstallPath. A copy
-// already there that is running cannot be overwritten but can be renamed:
-// it becomes TrafficMeter.exe.old and is deleted by the next install.
+// install 将当前运行的可执行文件复制到 InstallPath。若目标副本正在运行无法直接覆盖，
+// 则先将其重命名为 TrafficMeter.exe.old，留待下次安装时删除。
 func install() error {
 	self, err := os.Executable()
 	if err != nil {

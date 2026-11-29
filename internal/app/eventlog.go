@@ -7,13 +7,11 @@ import (
 	"time"
 )
 
-// maxLogSize is where the event log starts over: it keeps the latest
-// events, and a few a day fit in it for years.
+// maxLogSize 是事件日志轮转的大小上限：保留最近事件，按每天几条计算足够记录多年。
 const maxLogSize = 1 << 20
 
-// eventLog is events.log: what the app did on its own that the user may
-// want to look up later (an import, a restore from the backup, a failed
-// save), one line each. It never asks anything.
+// eventLog 对应 events.log，每行记录一条程序自动执行且用户后续可能需要排查的操作
+// （如导入、从备份恢复、保存失败），从不向用户弹窗确认。
 type eventLog struct {
 	mu   sync.Mutex
 	path string

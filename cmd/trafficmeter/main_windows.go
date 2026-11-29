@@ -18,8 +18,7 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
-// run carries out one command line and returns the exit code: 2 for one
-// that makes no sense, 1 for a failure.
+// run 执行一次命令行调用并返回退出码：参数无效返回 2，执行失败返回 1。
 func run(args []string) int {
 	r, ok := parse(args)
 	if !ok {
@@ -50,9 +49,8 @@ func run(args []string) int {
 	return 0
 }
 
-// runGUI starts the meter. A start by hand on an ordinary token asks for
-// elevation once when PawnIO is installed, since the CPU temperature
-// needs it; declining starts without it.
+// runGUI 启动流量监控界面。已安装 PawnIO 时，在普通权限令牌下手动启动会弹窗请求一次提权，
+// 因为读取 CPU 温度需要管理员权限；用户拒绝提权则以普通权限继续启动。
 func runGUI(r route) int {
 	elevated := winapp.IsElevated()
 	if !elevated && !r.noElevate && sensors.PawnIOInstalled() {
@@ -72,7 +70,7 @@ func runGUI(r route) int {
 	return app.Run(inst)
 }
 
-// stopRunning asks a running instance to quit and waits for it to go.
+// stopRunning 请求正在运行的实例退出并等待其结束。
 func stopRunning() error {
 	if !winapp.RequestQuit(15 * time.Second) {
 		return errors.New("正在运行的 Traffic Meter 没有退出")
@@ -80,9 +78,8 @@ func stopRunning() error {
 	return nil
 }
 
-// stopForChange is the start of the sign-in changes: they need an elevated
-// process, and the running instance must quit first, as its copy may be
-// replaced. A process that is not elevated stops nothing.
+// stopForChange 是变更登录自启前的准备步骤：必须处于提权进程中，
+// 且需先退出正在运行的实例，因为其程序副本可能会被替换。未提权时不执行停止操作。
 func stopForChange() error {
 	if !winapp.IsElevated() {
 		return autostart.ErrNotElevated
@@ -90,9 +87,8 @@ func stopForChange() error {
 	return stopRunning()
 }
 
-// install puts the protected copy in place and registers the sign-in
-// task, then starts the copy through the task, after a running instance
-// has quit.
+// install 在退出运行中的实例后，将受保护副本放到安装目录并注册登录自启任务，
+// 随后通过该任务启动安装副本。
 func install() error {
 	if err := stopForChange(); err != nil {
 		return err
@@ -110,9 +106,8 @@ func uninstall() error {
 	return autostart.Disable()
 }
 
-// importHistory merges a TrafficMonitor history file while the app is not
-// running: a running app keeps the history in memory and would write over
-// the import. Its menu imports while it runs.
+// importHistory 在程序未运行时合并导入 TrafficMonitor 历史文件：
+// 运行中的实例会在内存中缓存历史记录并覆写导入结果；运行时需通过菜单导入。
 func importHistory(path string) error {
 	inst, ok, err := winapp.Acquire()
 	if err != nil {

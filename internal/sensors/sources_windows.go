@@ -7,18 +7,17 @@ import (
 	"unsafe"
 )
 
-// gpuRefresh reopens the GPU adapters this often while they work, so a
-// device that a driver change left answering stale figures is replaced
-// within a minute even if no query fails.
+// gpuRefresh 为显卡适配器正常运行时定期重开的间隔，
+// 以便在驱动更换导致设备返回陈旧读数却未报错时，一分钟内就能替换为新适配器。
 const gpuRefresh = time.Minute
 
-// Sources reads every figure. Read and Close are for one goroutine.
+// Sources 读取全部硬件指标；Read 与 Close 仅限单协程调用。
 type Sources struct {
 	cpuTemp, gpuTemp, cpuFreq *supervisor
 	usage                     usageTracker
 }
 
-// New opens nothing yet: each source opens on its first read.
+// New 创建 Sources 实例，但暂不打开设备：各数据源在首次读取时按需打开。
 func New() *Sources {
 	return &Sources{
 		cpuTemp: newSupervisor(openCoreTemp, 0),
@@ -27,7 +26,7 @@ func New() *Sources {
 	}
 }
 
-// Read reads every figure at now.
+// Read 在时刻 now 读取全部硬件指标。
 func (s *Sources) Read(now time.Time) Reading {
 	var r Reading
 	var core sample
@@ -43,7 +42,7 @@ func (s *Sources) Read(now time.Time) Reading {
 	return r
 }
 
-// Close releases the open sources.
+// Close 释放已打开的数据源。
 func (s *Sources) Close() {
 	for _, sup := range []*supervisor{s.cpuTemp, s.gpuTemp, s.cpuFreq} {
 		sup.closeDevice()
@@ -51,7 +50,7 @@ func (s *Sources) Close() {
 }
 
 func systemTimes() (cpuTimes, bool) {
-	var idle, kernel, user uint64 // FILETIME as 100 ns counts
+	var idle, kernel, user uint64 // FILETIME，以 100 纳秒为单位计数
 	r, _, _ := procGetSystemTimes.Call(uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
 	if r == 0 {
 		return cpuTimes{}, false

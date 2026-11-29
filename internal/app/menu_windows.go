@@ -11,8 +11,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// popupMenu shows the menu at the pointer: the tray icon's and the
-// strip's right click. Main thread only; it returns once the menu closes.
+// popupMenu 在光标位置弹出右键菜单（供托盘图标与状态条右键共用）。仅限主线程调用，菜单关闭后返回。
 func (a *app) popupMenu() {
 	mygo.NewMenu(a.menuItems()).Popup(nil)
 }
@@ -36,7 +35,7 @@ func (a *app) menuItems() []*mygo.MenuItem {
 	}
 }
 
-// itemMenu turns the strip's items on and off.
+// itemMenu 切换状态条各监控项的显示状态。
 func (a *app) itemMenu() []*mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, it := range strip.Order {
@@ -52,8 +51,7 @@ func (a *app) itemMenu() []*mygo.MenuItem {
 	return items
 }
 
-// connectionMenu picks the counted connection: the busiest, or one of
-// those connected now.
+// connectionMenu 选择要统计的网络连接：最繁忙的连接或当前已连接的网卡之一。
 func (a *app) connectionMenu() []*mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, c := range connectionChoices(a.last, a.settings.Connection) {
@@ -69,8 +67,7 @@ func (a *app) connectionMenu() []*mygo.MenuItem {
 	return items
 }
 
-// refreshAutostart reads the sign-in switch off the main thread: it asks
-// the task scheduler.
+// refreshAutostart 在非主线程查询任务计划程序，读取开机自启开关状态。
 func (a *app) refreshAutostart() {
 	go func() {
 		on := autostart.Enabled()
@@ -78,8 +75,7 @@ func (a *app) refreshAutostart() {
 	}()
 }
 
-// autostartItem is the sign-in switch. Changing it needs an elevated
-// process, as the task it registers runs elevated.
+// autostartItem 生成开机自启菜单项。由于注册的任务以提权方式运行，修改开关需要管理员权限。
 func (a *app) autostartItem() *mygo.MenuItem {
 	on := a.autostartOn
 	item := &mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: on}
@@ -107,7 +103,7 @@ func (a *app) autostartItem() *mygo.MenuItem {
 	return item
 }
 
-// importDialog asks for a TrafficMonitor history file and merges it in.
+// importDialog 弹窗选择 TrafficMonitor 历史文件并合并导入。
 func (a *app) importDialog() {
 	start := TrafficMonitorHistory()
 	if start == "" {

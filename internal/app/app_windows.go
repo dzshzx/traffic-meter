@@ -1,13 +1,10 @@
 //go:build windows
 
-// Package app runs the meter: a capture a second off the main thread, the
-// strip in the taskbar, the tray icon and its menu, and the history
-// window.
+// Package app 负责运行流量监控程序：在非主线程每秒采集一次数据、绘制任务栏状态条、
+// 管理托盘图标与菜单，以及展示历史流量窗口。
 //
-// Nothing the capture finds ever opens a dialog: a source that fails
-// shows "--" with its reason in the tooltip, and is opened again later
-// (package sensors). Dialogs open only for what the user asked for from
-// the menu.
+// 采集过程发现异常时绝不弹窗：读取失败的数据源会显示 "--"，并在悬停提示中说明原因，
+// 后续由 sensors 包负责重试打开。仅当用户从菜单主动触发操作时才弹出对话框。
 package app
 
 import (
@@ -30,25 +27,23 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// saveEvery is how often today's traffic goes to disk: a crash or a power
-// cut loses at most this much of it.
+// saveEvery 是今日流量落盘的时间间隔：崩溃或断电时最多丢失该时长内的数据。
 const saveEvery = 30 * time.Second
 
 type app struct {
 	paths Paths
 	log   *eventLog
 	store *history.Store
-	// saveMu keeps the capture's periodic save and the one at quit apart;
-	// savedVersion is the store's version the file holds.
+	// saveMu 隔离采集协程的定期保存与退出时的保存；
+	// savedVersion 记录当前已落盘的 store 版本号。
 	saveMu       sync.Mutex
 	savedVersion uint64
 
-	// connection is the counted connection the capture reads; the main
-	// thread writes it with the settings.
+	// connection 为采集协程读取的当前统计连接；由主线程随设置一并更新。
 	connMu     sync.Mutex
 	connection string
 
-	// The rest belongs to the main thread.
+	// 以下字段仅在主线程访问。
 	settings settings.Settings
 	painter  strip.Painter
 	host     *strip.Host
@@ -56,14 +51,13 @@ type app struct {
 	last     snapshot
 	trayText string
 	history  *historyWindow
-	// autostartOn is the sign-in switch as last read.
+	// autostartOn 为最近一次读取到的开机自启开关状态。
 	autostartOn bool
 	done        chan struct{}
 	stopOnce    sync.Once
 }
 
-// Run shows the meter until the user quits, or inst is asked to quit, and
-// returns the exit code.
+// Run 运行流量监控直至用户退出或 inst 收到退出请求，并返回退出码。
 func Run(inst *winapp.Instance) int {
 	paths := DefaultPaths()
 	a := &app{
@@ -74,10 +68,9 @@ func Run(inst *winapp.Instance) int {
 	}
 	a.connection = a.settings.Connection
 	a.loadHistory()
-	// The CPU renderer: the strip and the history window are small, and
-	// a Direct3D device would keep tens of megabytes of driver memory.
+	// 启用 CPU 渲染器：状态条和历史窗口体积很小，而 Direct3D 设备会占用数十 MB 驱动内存。
 	_ = os.Setenv("MYGO_GPU", "0")
-	// Closing the history window must not end the app.
+	// 关闭历史窗口不应退出整个应用。
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.stop() })
 	mygo.App.WhenReady(a.start)
@@ -107,7 +100,7 @@ func (a *app) start() {
 	go a.capture()
 }
 
-// stop ends the capture, saves and removes the strip; it runs once.
+// stop 结束采集协程、保存数据并移除状态条；仅执行一次。
 func (a *app) stop() {
 	a.stopOnce.Do(func() {
 		close(a.done)
@@ -118,8 +111,7 @@ func (a *app) stop() {
 	})
 }
 
-// sampler reads the counters and the sensors: the GUI's capture and the
-// commands that report without it read through one.
+// sampler 统一读取网络计数与硬件传感器：界面采集与无界面查询命令共用同一实现。
 type sampler struct {
 	sources *sensors.Sources
 	meter   netspeed.Meter
@@ -129,8 +121,7 @@ func newSampler() *sampler { return &sampler{sources: sensors.New()} }
 
 func (p *sampler) close() { p.sources.Close() }
 
-// read takes a snapshot at now, counting the connection want, and adds
-// what it moved to today's traffic in store.
+// read 在时刻 now 采集一次快照，统计连接 want 的流量增量并累加到 store 的今日记录中。
 func (p *sampler) read(now time.Time, want string, store *history.Store) snapshot {
 	var s snapshot
 	if rows, err := netspeed.ReadTable(); err == nil {
@@ -146,8 +137,7 @@ func (p *sampler) read(now time.Time, want string, store *history.Store) snapsho
 	return s
 }
 
-// capture reads once a second until the app quits, and hands each
-// snapshot to the main thread.
+// capture 每秒采集一次直至程序退出，并将每次快照投递给主线程展示。
 func (a *app) capture() {
 	p := newSampler()
 	defer p.close()
@@ -177,15 +167,14 @@ func (a *app) countedConnection() string {
 	return a.connection
 }
 
-// present shows a snapshot: the strip, its tooltip and the tray's. Main
-// thread only.
+// present 更新状态条、状态条悬停提示与托盘提示，仅限主线程调用。
 func (a *app) present(s snapshot, look strip.Look, ok bool) {
 	a.last = s
 	v := values(s)
 	if ok && a.host != nil {
 		a.host.Show(a.painter.Draw(strip.Cells(a.settings.Items, v, s.hw.MemTotal), look), tooltip(s))
 	}
-	// Each change is a message to Explorer: send only a new text.
+	// 每次修改都会向 Explorer 发送消息，仅在文本变化时更新。
 	if tip := trayTip(v); a.tray != nil && tip != a.trayText {
 		a.tray.SetToolTip(tip)
 		a.trayText = tip
@@ -195,13 +184,12 @@ func (a *app) present(s snapshot, look strip.Look, ok bool) {
 	}
 }
 
-// trayTip is the tray icon's tooltip, which Windows cuts at 127
-// characters: the speeds and today's traffic.
+// trayTip 构造托盘图标的悬停提示（Windows 会在 127 个字符处截断），包含当前网速与今日流量。
 func trayTip(v map[strip.Item]string) string {
 	return "Traffic Meter\n上传 " + v[strip.Up] + "　下载 " + v[strip.Down] + "\n今日 " + v[strip.Today]
 }
 
-// save writes the history when it changed since the last save.
+// save 在历史记录自上次保存后发生变更时写盘。
 func (a *app) save() {
 	a.saveMu.Lock()
 	defer a.saveMu.Unlock()
@@ -216,8 +204,7 @@ func (a *app) save() {
 	a.savedVersion = v
 }
 
-// loadHistory reads the history file. On the first start, with no file
-// yet, it imports TrafficMonitor's history when that is there.
+// loadHistory 读取历史流量文件；首次启动且尚无文件时，若存在 TrafficMonitor 历史则自动导入。
 func (a *app) loadHistory() {
 	s, src, err := history.Load(a.paths.History, time.Now())
 	a.store = s
@@ -235,8 +222,7 @@ func (a *app) loadHistory() {
 	}
 }
 
-// importFrom merges TrafficMonitor's history file at path, saves the
-// history and logs it, why first.
+// importFrom 合并导入 path 处的 TrafficMonitor 历史文件、保存并写入日志（why 为日志前缀）。
 func (a *app) importFrom(path, why string) (history.MergeResult, error) {
 	r, err := importInto(a.store, path)
 	if err != nil {
@@ -266,14 +252,13 @@ func (a *app) showHistory() {
 	a.history.show()
 }
 
-// historyClosed forgets the closed window and gives back what it drew
-// with once mygo has freed its frame.
+// historyClosed 清空已关闭窗口的引用，并在 mygo 释放帧后归还内存给系统。
 func (a *app) historyClosed() {
 	a.history = nil
 	time.AfterFunc(5*time.Second, debug.FreeOSMemory)
 }
 
-// openTaskManager is the strip's double click, as TrafficMonitor's was set.
+// openTaskManager 响应状态条双击打开任务管理器，沿用 TrafficMonitor 的交互习惯。
 func openTaskManager() {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {

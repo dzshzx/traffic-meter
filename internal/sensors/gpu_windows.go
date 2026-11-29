@@ -10,11 +10,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The GPU temperature comes from the graphics kernel (D3DKMT), the source
-// Task Manager reads: it works for any vendor's WDDM 2.4+ driver and needs
-// no vendor library loaded into this process. A driver update removes the
-// adapters this device opened; the next query fails, the supervisor closes
-// it, and the reopen enumerates the new driver's adapters.
+// GPU 温度直接取自图形内核接口（D3DKMT），与任务管理器数据源相同：
+// 适用于任意厂商的 WDDM 2.4+ 驱动，且无需向本进程加载厂商 DLL。
+// 驱动更新会移除当前设备已打开的适配器；下次查询失败后由 supervisor 关闭，
+// 重新打开时会枚举新驱动下的适配器。
 
 var (
 	gdi32                = windows.NewLazySystemDLL("gdi32.dll")
@@ -23,10 +22,10 @@ var (
 	procCloseAdapter     = gdi32.NewProc("D3DKMTCloseAdapter")
 )
 
-const kmtqaiAdapterPerfData = 62 // KMTQAITYPE_ADAPTERPERFDATA
+const kmtqaiAdapterPerfData = 62 // 对应 KMTQAITYPE_ADAPTERPERFDATA
 
-// d3dkmtAdapterInfo is D3DKMT_ADAPTERINFO; only the handle is used, the
-// LUID, source count and present-region flag after it keep the layout.
+// d3dkmtAdapterInfo 对应 D3DKMT_ADAPTERINFO；仅使用 handle 字段，
+// 其后的 LUID、source count 与 present-region 标志用于保持内存布局对齐。
 type d3dkmtAdapterInfo struct {
 	handle uint32
 	_      windows.LUID
@@ -34,13 +33,13 @@ type d3dkmtAdapterInfo struct {
 	_      int32
 }
 
-// d3dkmtEnumAdapters2 is D3DKMT_ENUMADAPTERS2.
+// d3dkmtEnumAdapters2 对应 D3DKMT_ENUMADAPTERS2。
 type d3dkmtEnumAdapters2 struct {
 	count    uint32
 	adapters *d3dkmtAdapterInfo
 }
 
-// d3dkmtQueryAdapterInfo is D3DKMT_QUERYADAPTERINFO.
+// d3dkmtQueryAdapterInfo 对应 D3DKMT_QUERYADAPTERINFO。
 type d3dkmtQueryAdapterInfo struct {
 	handle uint32
 	typ    uint32
@@ -48,8 +47,7 @@ type d3dkmtQueryAdapterInfo struct {
 	size   uint32
 }
 
-// d3dkmtAdapterPerfData is D3DKMT_ADAPTER_PERFDATA; Temperature is in
-// tenths of a degree Celsius.
+// d3dkmtAdapterPerfData 对应 D3DKMT_ADAPTER_PERFDATA；其中 temperature 单位为十分之一摄氏度。
 type d3dkmtAdapterPerfData struct {
 	physicalAdapterIndex uint32
 	memoryFrequency      uint64
@@ -63,8 +61,7 @@ type d3dkmtAdapterPerfData struct {
 	powerStateOverride   uint8
 }
 
-// gpuTempDevice holds the adapters that reported a temperature when it
-// opened.
+// gpuTempDevice 保存打开时能成功读取温度的图形适配器句柄。
 type gpuTempDevice struct {
 	adapters []uint32
 }
@@ -88,8 +85,8 @@ func openGPUTemp() (device, error) {
 	return d, nil
 }
 
-// read is the hottest adapter's temperature. Any adapter failing fails
-// the read: its handle is stale, so all of them are opened again.
+// read 返回温度最高适配器的读数。任一适配器查询失败都视为整次读取失败：
+// 说明句柄已失效，需要关闭并重新打开全部适配器。
 func (d *gpuTempDevice) read() (sample, error) {
 	hottest := 0.0
 	for _, h := range d.adapters {

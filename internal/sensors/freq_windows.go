@@ -9,9 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The CPU frequency is TrafficMonitor's: the processors' performance as a
-// percentage of their rated speed, which runs above 100 under turbo, times
-// the highest rated speed. Task Manager's "speed" is the same figure.
+// CPU 频率沿用 TrafficMonitor 算法：处理器性能相对额定主频的百分比
+// （睿频时超过 100%）乘以最高额定主频。任务管理器的“速度”即采用同一数值。
 
 var (
 	pdh                    = windows.NewLazySystemDLL("pdh.dll")
@@ -30,7 +29,7 @@ const (
 	pdhCStatusValidData  = 0
 	pdhCStatusNewData    = 1
 	pdhInvalidData       = 0xC0000BC6
-	processorInformation = 11 // POWER_INFORMATION_LEVEL ProcessorInformation
+	processorInformation = 11 // 对应 POWER_INFORMATION_LEVEL 的 ProcessorInformation
 )
 
 type freqDevice struct {
@@ -85,7 +84,7 @@ func (d *freqDevice) close() {
 	}
 }
 
-// ratedMHz is the highest rated speed of the logical processors.
+// ratedMHz 返回全部逻辑处理器中的最高额定主频。
 func ratedMHz() (uint32, error) {
 	type processorPowerInformation struct {
 		number, maxMhz, currentMhz, mhzLimit, maxIdleState, currentIdleState uint32

@@ -1,8 +1,7 @@
 //go:build windows
 
-// Package winapp holds the process facts the app starts from: whether the
-// token is elevated, the one elevation request, the single-instance lock,
-// and the request that asks a running instance to quit.
+// Package winapp 管理应用启动所需的进程级状态与原语：当前令牌是否提权、
+// 单次提权重启请求、单实例互斥锁，以及通知运行中实例退出的信号。
 package winapp
 
 import (
@@ -13,11 +12,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// IsElevated reports whether the process runs with an elevated token.
+// IsElevated 报告当前进程是否以提权令牌运行。
 func IsElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
-// UserSID is the SID of the user the process runs as; an elevated process
-// of the user has the same one.
+// UserSID 返回当前进程所属用户的 SID；同一用户启动的提权进程具有相同的 SID。
 func UserSID() (string, error) {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -26,7 +24,7 @@ func UserSID() (string, error) {
 	return u.User.Sid.String(), nil
 }
 
-// names are the user's lock and quit request: per session, per user.
+// names 返回按会话与用户隔离的互斥锁与退出事件名称。
 func names() (lock, quit string) {
 	sid, err := UserSID()
 	if err != nil {
@@ -35,13 +33,12 @@ func names() (lock, quit string) {
 	return `Local\TrafficMeter.Instance.` + sid, `Local\TrafficMeter.Quit.` + sid
 }
 
-// Instance is the single-instance lock.
+// Instance 表示已持有的单实例锁。
 type Instance struct {
 	mutex, quit windows.Handle
 }
 
-// Acquire takes the lock; ok is false when another instance holds it,
-// elevated or not.
+// Acquire 尝试获取单实例锁；若已有其他实例（无论是否提权）持有该锁，则 ok 为 false。
 func Acquire() (inst *Instance, ok bool, err error) {
 	lockName, quitName := names()
 	m, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(lockName))
@@ -63,8 +60,7 @@ func Acquire() (inst *Instance, ok bool, err error) {
 	return &Instance{mutex: m, quit: q}, true, nil
 }
 
-// OnQuitRequest calls fn, once, on a goroutine of its own when another
-// process asks this instance to quit.
+// OnQuitRequest 在独立协程中等待其他进程发来的退出请求，并在收到后执行一次 fn。
 func (i *Instance) OnQuitRequest(fn func()) {
 	go func() {
 		if ev, _ := windows.WaitForSingleObject(i.quit, windows.INFINITE); ev == windows.WAIT_OBJECT_0 {
@@ -73,14 +69,13 @@ func (i *Instance) OnQuitRequest(fn func()) {
 	}()
 }
 
-// Close releases the lock.
+// Close 释放单实例锁与事件句柄。
 func (i *Instance) Close() {
 	_ = windows.CloseHandle(i.quit)
 	_ = windows.CloseHandle(i.mutex)
 }
 
-// RequestQuit asks the running instance to quit and waits up to timeout
-// for it to go. It reports false when one still runs.
+// RequestQuit 请求正在运行的实例退出，并最多等待 timeout；若到期后仍在运行则返回 false。
 func RequestQuit(timeout time.Duration) bool {
 	lockName, quitName := names()
 	if q, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, windows.StringToUTF16Ptr(quitName)); err == nil {
@@ -101,9 +96,8 @@ func RequestQuit(timeout time.Duration) bool {
 	}
 }
 
-// Elevate starts this executable again with the command line params,
-// elevated, through the UAC prompt. It reports whether the elevated copy
-// started; false when the user declined or the start failed.
+// Elevate 通过 UAC 弹窗以提权方式附带参数 params 重新启动当前可执行文件；
+// 返回提权副本是否成功拉起，用户拒绝或启动失败时返回 false。
 func Elevate(params string) bool {
 	exe, err := os.Executable()
 	if err != nil {

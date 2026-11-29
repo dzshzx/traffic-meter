@@ -1,12 +1,9 @@
-// Package netspeed turns the system's interface counters into the upload
-// and download speed of one connection and the bytes to add to today's
-// traffic. Which connection counts is TrafficMonitor's rule: the one the
-// user picked, or else the connected interface that has moved the most
-// bytes since it started, which is the one carrying the internet traffic.
+// Package netspeed 将系统网卡计数器转换为单个统计连接的上传/下载速率及今日流量增量。
+// 连接选择沿用 TrafficMonitor 规则：若用户指定了连接且该连接已连接则选用它，
+// 否则自动选择自启动以来收发总字节数最多的已连接网卡（即承载互联网流量的连接）。
 //
-// Counters are 64 bits wide (GetIfTable2), so they do not wrap in practice;
-// a counter that goes back means the interface restarted and counts as
-// nothing moved.
+// 计数器来自 64 位接口（GetIfTable2），实际使用中不会回绕；若计数器数值回退，
+// 说明网卡已重启，该次采样计为零增量。
 package netspeed
 
 import (
@@ -14,33 +11,30 @@ import (
 	"time"
 )
 
-// Interface is one row of the system's interface table.
+// Interface 表示系统网卡表中的一行记录。
 type Interface struct {
-	// LUID identifies the interface across restarts of the app.
+	// LUID 用于在程序重启之间持久标识网卡。
 	LUID        uint64
 	Alias       string
 	Description string
-	// Type is the IANA interface type.
+	// Type 为 IANA 接口类型编码。
 	Type uint32
 	Up   bool
-	// Filter marks a filter driver's layer over another interface: it
-	// repeats that interface's counters and is never counted.
+	// Filter 标记叠加在物理网卡之上的过滤驱动层：它会重复上报底层网卡的计数器，不参与统计。
 	Filter bool
-	// In and Out are the bytes received and sent since the interface
-	// started.
+	// In 与 Out 分别为网卡启动以来的累计接收与发送字节数。
 	In, Out uint64
 }
 
 const typeSoftwareLoopback = 24
 
-// candidate reports whether an interface can be the counted connection.
+// candidate 报告网卡是否可作为统计连接候选。
 func (i Interface) candidate() bool {
 	return i.Up && !i.Filter && i.Type != typeSoftwareLoopback
 }
 
-// Connections lists the interfaces that can be counted, the busiest first,
-// for the menu that picks one: those that have moved some traffic, and
-// the chosen one even before it has.
+// Connections 列出可参与统计的连接供选择菜单展示（总流量最大的排在最前）：
+// 包含已产生流量的候选连接，以及尚未产生流量但已被用户选中的连接。
 func Connections(rows []Interface, chosen string) []Interface {
 	var out []Interface
 	for _, r := range rows {
@@ -52,9 +46,8 @@ func Connections(rows []Interface, chosen string) []Interface {
 	return out
 }
 
-// Select picks the counted interface: the one whose description is want
-// when it is connected, else the busiest connected one. ok is false when no
-// interface is connected.
+// Select 选定要统计的网卡：若描述为 want 的网卡已连接则优先返回它，
+// 否则返回流量最大的已连接网卡；没有任何已连接网卡时 ok 为 false。
 func Select(rows []Interface, want string) (Interface, bool) {
 	if want != "" {
 		for _, r := range rows {
@@ -73,30 +66,27 @@ func Select(rows []Interface, want string) (Interface, bool) {
 	return best, found
 }
 
-// Reading is one step of the meter.
+// Reading 表示一次流量采样结果。
 type Reading struct {
-	// Interface is the counted connection; OK is false when there is none.
+	// Interface 为本次统计的连接；无可用连接时 OK 为 false。
 	Interface Interface
 	OK        bool
-	// UpSpeed and DownSpeed are bytes a second since the last reading; zero
-	// on the first.
+	// UpSpeed 与 DownSpeed 为距上次采样的每秒字节速率；首次采样时为零。
 	UpSpeed, DownSpeed uint64
-	// Sent and Received are the bytes moved since the last reading, to add
-	// to today's traffic.
+	// Sent 与 Received 为距上次采样新增的字节数，用于累加今日流量。
 	Sent, Received uint64
 }
 
 type counters struct{ in, out uint64 }
 
-// Meter remembers every interface's counters from one reading to the next,
-// so that switching the counted connection keeps both speed and traffic
-// right from the first reading after the switch.
+// Meter 在相邻采样间记录每块网卡的计数器快照，以确保切换统计连接后，
+// 从切换后的第一次读数起即可得到准确的速率与流量增量。
 type Meter struct {
 	last map[uint64]counters
 	at   time.Time
 }
 
-// Update takes the interface table read at now.
+// Update 根据时刻 now 读取的网卡表计算本次采样结果。
 func (m *Meter) Update(rows []Interface, want string, now time.Time) Reading {
 	prev, prevAt := m.last, m.at
 	m.last = make(map[uint64]counters, len(rows))
