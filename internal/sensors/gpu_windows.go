@@ -83,7 +83,7 @@ func openGPUTemp() (device, error) {
 		closeAdapter(a.handle)
 	}
 	if len(d.adapters) == 0 {
-		return nil, errors.New("没有显卡报告温度")
+		return nil, errors.New("未获取到显卡温度")
 	}
 	return d, nil
 }

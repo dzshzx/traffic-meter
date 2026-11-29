@@ -119,7 +119,7 @@ func importHistory(path string) error {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("程序正在运行，会覆盖这次导入：请用它菜单里的「导入 TrafficMonitor 历史流量…」，或先退出它")
+		return fmt.Errorf("程序正在运行，会覆盖本次导入：请通过菜单里的「导入 TrafficMonitor 历史流量…」导入，或先退出程序")
 	}
 	defer inst.Close()
 	msg, err := app.Import(path)

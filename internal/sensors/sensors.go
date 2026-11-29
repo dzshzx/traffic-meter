@@ -64,7 +64,7 @@ type device interface {
 
 // errWarmingUp is a device's first read of a figure that needs two
 // readings: no value yet, and no failure.
-var errWarmingUp = errors.New("正在取得第一次读数")
+var errWarmingUp = errors.New("正在获取首次读数")
 
 // retryDelays is how long a supervisor waits before reopening a source
 // after the first, second, ... failure in a row; the last one repeats.

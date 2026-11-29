@@ -22,7 +22,7 @@ func sample() snapshot {
 		hw: sensors.Reading{
 			CPUTemp:    sensors.Value{V: 51.5, OK: true},
 			CPUTempMax: sensors.Value{V: 60, OK: true},
-			GPUTemp:    sensors.Value{Reason: "没有显卡报告温度"},
+			GPUTemp:    sensors.Value{Reason: "未获取到显卡温度"},
 			CPUFreq:    sensors.Value{V: 4.594, OK: true},
 			CPUUsage:   sensors.Value{V: 12.2, OK: true},
 			MemUsed:    4983 * (1 << 30) / 100, MemTotal: 64 << 30, MemOK: true,
@@ -50,7 +50,7 @@ func TestTooltip(t *testing.T) {
 		"今日流量：8.00 GB（上传 3.00 GB / 下载 5.00 GB）",
 		"网络连接：WLAN（Intel(R) Wi-Fi 6 AX201 160MHz）",
 		"CPU 温度：平均 51°C，最高 60°C",
-		"显卡温度：--（没有显卡报告温度）",
+		"显卡温度：--（未获取到显卡温度）",
 		"内存：49.83 GB / 64.00 GB（78%）",
 	} {
 		if !strings.Contains(got, line) {

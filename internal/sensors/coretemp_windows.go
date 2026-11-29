@@ -34,7 +34,7 @@ var (
 	errNotIntel      = errors.New("不是 Intel 处理器，读不了核心温度")
 	errNeedsAdmin    = errors.New("需要以管理员身份运行才能读 CPU 温度")
 	errNoTjMax       = errors.New("读不到 TjMax")
-	errNoValidCore   = errors.New("没有核心给出有效温度")
+	errNoValidCore   = errors.New("未读到有效的核心温度")
 )
 
 // pawnIOUninstallKey is where PawnIO records its installation; its folder
