@@ -96,7 +96,7 @@ Program Files 下的副本：那里只有管理员能写，普通权限换不掉
 
 ```
 go tool mygo build -platform windows/amd64 -skip-installer   # 输出 dist/windows-amd64/TrafficMeter.exe
-bash scripts/check.sh                                        # 门禁
+bash scripts/check.sh                                        # 检查
 ```
 
 改了应用图标后跑 `go run ./tools/icon` 重新生成 `assets/icon.png`。
