@@ -13,7 +13,7 @@ var (
 	iconInk  = ui.RGB(255, 255, 255)
 )
 
-// icons 缓存每种尺寸只绘制一次的图标：mygo 的 ui.Render 每次调用都会创建新的文本系统且不释放。
+// icons 缓存每种尺寸只绘制一次的图标，避免反复渲染和 PNG 编码。
 var icons sync.Map
 
 // AppIcon 返回指定像素尺寸的应用图标 PNG：蓝色圆角底块上的白色上下箭头。
