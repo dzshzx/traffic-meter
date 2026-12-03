@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.0",
-  "tag": "v0.1.0",
-  "publishedAt": "2026-12-03T02:23:51Z",
-  "changelog": "source_commit: 039f9da517e85a6037fde9764de3adb60aa13deb\n\n**Full Changelog**: https://github.com/dzshzx/traffic-meter/commits/v0.1.0",
-  "releaseUrl": "https://github.com/dzshzx/traffic-meter/releases/tag/v0.1.0",
+  "version": "0.1.1",
+  "tag": "v0.1.1",
+  "publishedAt": "2026-12-03T02:58:52Z",
+  "changelog": "source_commit: cc90f85375087b599c42c31be6f41a27ef8dc7ab\n\n**Full Changelog**: https://github.com/dzshzx/traffic-meter/compare/v0.1.0...v0.1.1",
+  "releaseUrl": "https://github.com/dzshzx/traffic-meter/releases/tag/v0.1.1",
   "assets": {
     "portable": {
-      "name": "TrafficMeter-v0.1.0-windows.exe",
-      "size": 14230528,
-      "sha256": "ffa786cb9c4b8aff7202e029c94da247763f9a3c5cb8ce823c1b6e2fca96569c",
+      "name": "TrafficMeter-v0.1.1-windows.exe",
+      "size": 14246400,
+      "sha256": "13dc91f4359e2bdb5f4c45d702b58ca469e1b0a3085bef8995e1ff57b8f98bc7",
       "urls": [
-        "https://gh-proxy.com/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.0/TrafficMeter-v0.1.0-windows.exe",
-        "https://gh.ddlc.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.0/TrafficMeter-v0.1.0-windows.exe",
-        "https://ghfast.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.0/TrafficMeter-v0.1.0-windows.exe",
-        "https://github.com/dzshzx/traffic-meter/releases/download/v0.1.0/TrafficMeter-v0.1.0-windows.exe"
+        "https://gh.ddlc.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
+        "https://gh-proxy.com/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
+        "https://ghfast.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
+        "https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe"
       ]
     }
   }
