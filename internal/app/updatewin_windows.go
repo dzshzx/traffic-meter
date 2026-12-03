@@ -10,12 +10,13 @@ import (
 
 // updateWindow 展示发现的新版本信息、更新说明以及下载校验安装进度。
 type updateWindow struct {
-	a   *app
-	win *mygo.Window
+	a    *app
+	win  *mygo.Window
+	snap updater.Snapshot
 }
 
-func newUpdateWindow(a *app) *updateWindow {
-	u := &updateWindow{a: a}
+func newUpdateWindow(a *app, snap updater.Snapshot) *updateWindow {
+	u := &updateWindow{a: a, snap: snap}
 	u.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "检查更新 - Traffic Meter",
 		Content:        ui.View(u.view),
@@ -41,7 +42,8 @@ func (u *updateWindow) show() {
 	u.win.Invalidate()
 }
 
-func (u *updateWindow) refresh() {
+func (u *updateWindow) refresh(snap updater.Snapshot) {
+	u.snap = snap
 	u.win.Invalidate()
 }
 
@@ -50,7 +52,7 @@ func (u *updateWindow) close() {
 }
 
 func (u *updateWindow) view(c *ui.Context) {
-	snap := u.a.updater.Snapshot()
+	snap := u.snap
 	m := updateViewModel{
 		CurrentVersion: snap.CurrentVersion,
 		LatestVersion:  snap.LatestVersion,

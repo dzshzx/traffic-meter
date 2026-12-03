@@ -159,6 +159,37 @@ func TestFetchManifestPrecedenceAndConflict(t *testing.T) {
 	}
 }
 
+func TestFetchManifestAuthoritativeEarlyCancel(t *testing.T) {
+	mAuth := sampleManifest("0.2.0", testHashA)
+	mirrorCanceled := make(chan struct{}, 1)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/auth-ok":
+			_ = json.NewEncoder(w).Encode(mAuth)
+		case "/mirror-hang":
+			<-r.Context().Done()
+			mirrorCanceled <- struct{}{}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	got, err := FetchManifest(context.Background(), srv.Client(), "0.1.0", []ManifestSource{
+		{URL: srv.URL + "/auth-ok", Authoritative: true},
+		{URL: srv.URL + "/mirror-hang"},
+	})
+	if err != nil || got.Version != "0.2.0" {
+		t.Fatalf("权威源早退结果异常：got=%+v, err=%v", got, err)
+	}
+	select {
+	case <-mirrorCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("权威源已返回有效结果，但挂起的镜像请求未被及时取消")
+	}
+}
+
 func TestFormatPublishedAtAndCleanChangelog(t *testing.T) {
 	shanghai := time.FixedZone("CST", 8*3600)
 	if got := FormatPublishedAt("2026-12-03T08:00:00Z", shanghai); got != "2026-12-03 16:00" {

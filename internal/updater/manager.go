@@ -29,7 +29,6 @@ type Snapshot struct {
 	LatestVersion  string
 	PublishedAt    string
 	Changelog      string
-	Manifest       *Manifest
 	Progress       float32
 	ProgressText   string
 	ErrorText      string
@@ -74,6 +73,8 @@ type Manager struct {
 	manualPending bool
 	autoDone      bool
 	manifest      *Manifest
+	publishedAt   string
+	changelog     string
 	progress      float32
 	progressText  string
 	errorText     string
@@ -135,13 +136,27 @@ func (m *Manager) snapshotLocked() Snapshot {
 		ErrorText:      m.errorText,
 	}
 	if m.manifest != nil {
-		s.Manifest = cloneManifest(m.manifest)
 		s.LatestVersion = m.manifest.Version
-		s.PublishedAt = FormatPublishedAt(m.manifest.PublishedAt, m.opts.Location)
-		s.Changelog = CleanChangelog(m.manifest.Changelog)
+		s.PublishedAt = m.publishedAt
+		s.Changelog = m.changelog
 		s.Available = true
 	}
 	return s
+}
+
+func (m *Manager) clearManifestLocked() {
+	m.manifest = nil
+	m.publishedAt = ""
+	m.changelog = ""
+}
+
+func (m *Manager) startCheckLocked() (Snapshot, bool) {
+	if m.checking {
+		return Snapshot{}, false
+	}
+	m.checking = true
+	m.state = StateChecking
+	return m.snapshotLocked(), true
 }
 
 func (m *Manager) busyLocked() bool {
@@ -160,17 +175,13 @@ func (m *Manager) CheckAuto() {
 		return
 	}
 	m.autoDone = true
-	if m.checking {
-		m.mu.Unlock()
-		return
-	}
-	m.checking = true
-	m.state = StateChecking
-	snap := m.snapshotLocked()
+	snap, started := m.startCheckLocked()
 	m.mu.Unlock()
 
-	m.notifyChange(snap)
-	go m.runCheck()
+	if started {
+		m.notifyChange(snap)
+		go m.runCheck()
+	}
 }
 
 // CheckManual 发起一次手动检查：强制刷新并绕过已跳过版本号；
@@ -182,34 +193,37 @@ func (m *Manager) CheckManual() {
 		return
 	}
 	m.manualPending = true
-	if m.checking {
-		m.mu.Unlock()
-		return
-	}
-	m.checking = true
-	m.state = StateChecking
-	snap := m.snapshotLocked()
+	snap, started := m.startCheckLocked()
 	m.mu.Unlock()
 
-	m.notifyChange(snap)
-	go m.runCheck()
+	if started {
+		m.notifyChange(snap)
+		go m.runCheck()
+	}
 }
 
 func (m *Manager) runCheck() {
 	manifest, err := m.opts.Fetch(m.ctx)
-	snap, res := m.finishCheck(manifest, err)
+	snap, res, ok := m.finishCheck(manifest, err)
+	if !ok {
+		return
+	}
 	m.notifyChange(snap)
 	if m.opts.OnCheckDone != nil {
 		m.opts.OnCheckDone(res)
 	}
 }
 
-func (m *Manager) finishCheck(manifest *Manifest, err error) (Snapshot, CheckResult) {
+func (m *Manager) finishCheck(manifest *Manifest, err error) (Snapshot, CheckResult, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	manual := m.manualPending
 	m.checking = false
 	m.manualPending = false
+
+	if m.ctx.Err() != nil || m.busyLocked() {
+		return Snapshot{}, CheckResult{}, false
+	}
 
 	if err != nil {
 		m.log("检查更新失败：" + err.Error())
@@ -218,34 +232,36 @@ func (m *Manager) finishCheck(manifest *Manifest, err error) (Snapshot, CheckRes
 		} else {
 			m.state = StateIdle
 		}
-		return m.snapshotLocked(), CheckResult{Manual: manual, Err: err}
+		return m.snapshotLocked(), CheckResult{Manual: manual, Err: err}, true
 	}
 
 	latest, perr := ParseVersion(manifest.Version)
 	if perr != nil {
 		m.state = StateIdle
-		return m.snapshotLocked(), CheckResult{Manual: manual, Err: perr}
+		return m.snapshotLocked(), CheckResult{Manual: manual, Err: perr}, true
 	}
 	if latest.Compare(m.curVer) <= 0 {
-		m.manifest = nil
+		m.clearManifestLocked()
 		m.state = StateIdle
 		m.errorText = ""
-		return m.snapshotLocked(), CheckResult{Manual: manual, UpToDate: true, Manifest: cloneManifest(manifest)}
+		return m.snapshotLocked(), CheckResult{Manual: manual, UpToDate: true, Manifest: cloneManifest(manifest)}, true
 	}
 
 	if !manual && m.currentSkipped() == latest.String() {
-		m.manifest = nil
+		m.clearManifestLocked()
 		m.state = StateIdle
-		return m.snapshotLocked(), CheckResult{Manual: false}
+		return m.snapshotLocked(), CheckResult{Manual: false}, true
 	}
 
 	m.manifest = cloneManifest(manifest)
+	m.publishedAt = FormatPublishedAt(manifest.PublishedAt, m.opts.Location)
+	m.changelog = CleanChangelog(manifest.Changelog)
 	m.state = StateAvailable
 	m.errorText = ""
 	m.progress = 0
 	m.progressText = ""
 	m.log("发现新版本 v" + manifest.Version)
-	return m.snapshotLocked(), CheckResult{Manual: manual, HasUpdate: true, Manifest: cloneManifest(manifest)}
+	return m.snapshotLocked(), CheckResult{Manual: manual, HasUpdate: true, Manifest: cloneManifest(manifest)}, true
 }
 
 func (m *Manager) currentSkipped() string {
@@ -263,7 +279,7 @@ func (m *Manager) Skip() {
 		return
 	}
 	ver := m.manifest.Version
-	m.manifest = nil
+	m.clearManifestLocked()
 	m.state = StateIdle
 	m.errorText = ""
 	snap := m.snapshotLocked()
@@ -370,6 +386,9 @@ func (m *Manager) setPhase(state State, progress float32, text string) {
 }
 
 func (m *Manager) failInstall(msg string) {
+	if m.ctx.Err() != nil {
+		return
+	}
 	m.log(msg)
 	m.mu.Lock()
 	m.state = StateError

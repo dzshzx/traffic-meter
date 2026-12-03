@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -75,15 +75,17 @@ func runManifest(args []string) error {
 
 	urls := []string{officialURL}
 	if !*dryRun {
-		if meta, merr := fetchReleaseMeta(*repo, tag); merr == nil {
-			if meta.PublishedAt != "" {
-				publishedAt = meta.PublishedAt
-			}
-			if meta.HTMLURL != "" {
-				releaseURL = meta.HTMLURL
-			}
-			changelog = meta.Body
+		meta, merr := fetchReleaseMeta(*repo, tag)
+		if merr != nil {
+			return fmt.Errorf("fetch release metadata for %s: %w", tag, merr)
 		}
+		if meta.PublishedAt != "" {
+			publishedAt = meta.PublishedAt
+		}
+		if meta.HTMLURL != "" {
+			releaseURL = meta.HTMLURL
+		}
+		changelog = meta.Body
 		urls = probeMirrors(context.Background(), nil, officialURL, info.Size(), sha, defaultProxyPrefixes, defaultMaxMirrors)
 	}
 
@@ -160,7 +162,7 @@ type mirrorProbeResult struct {
 // probeMirrors 并发实测第三方反代池：仅保留通过 HTTPS、HTTP 2xx、非 HTML、完整下载且 SHA-256 一致的源；
 // 按耗时取前 maxMirrors 个不同主机，末尾始终附带官方原始下载地址兜底。不足 maxMirrors 不阻断发版。
 func probeMirrors(ctx context.Context, client *http.Client, officialURL string, wantSize int64, wantSHA string, prefixes []string, maxMirrors int) []string {
-	hc := mirrorProbeClient(client)
+	hc := updater.HTTPSOnlyClient(client, mirrorProbeTimeout)
 	results := make([]mirrorProbeResult, len(prefixes))
 	var wg sync.WaitGroup
 	for i, prefix := range prefixes {
@@ -198,44 +200,18 @@ func probeMirrors(ctx context.Context, client *http.Client, officialURL string, 
 	if len(out) < maxMirrors {
 		fmt.Fprintf(os.Stderr, "mirror pool yielded %d/%d verified mirrors; falling back to official URL\n", len(out), maxMirrors)
 	}
-	if !containsString(out, officialURL) {
+	if !slices.Contains(out, officialURL) {
 		out = append(out, officialURL)
 	}
 	return out
 }
 
-func mirrorProbeClient(base *http.Client) *http.Client {
-	var c http.Client
-	if base != nil {
-		c = *base
-	}
-	if c.Timeout == 0 {
-		c.Timeout = mirrorProbeTimeout
-	}
-	prevRedirect := c.CheckRedirect
-	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !strings.EqualFold(req.URL.Scheme, "https") {
-			return fmt.Errorf("redirect downgraded to %s", req.URL.Scheme)
-		}
-		if len(via) >= 10 {
-			return errors.New("too many redirects")
-		}
-		if prevRedirect != nil {
-			return prevRedirect(req, via)
-		}
-		return nil
-	}
-	return &c
-}
-
 func probeOneMirror(ctx context.Context, client *http.Client, candidate string, wantSize int64, wantSHA string) mirrorProbeResult {
 	res := mirrorProbeResult{url: candidate}
-	u, err := url.Parse(candidate)
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+	if !updater.IsHTTPSURL(candidate) {
 		res.err = errors.New("invalid https url")
 		return res
 	}
-	res.host = strings.ToLower(u.Host)
 
 	pctx, cancel := context.WithTimeout(ctx, mirrorProbeTimeout)
 	defer cancel()
@@ -245,6 +221,7 @@ func probeOneMirror(ctx context.Context, client *http.Client, candidate string, 
 		res.err = err
 		return res
 	}
+	res.host = strings.ToLower(req.URL.Host)
 	req.Header.Set("Cache-Control", "no-cache")
 	req.Header.Set("User-Agent", "TrafficMeter-Release/1")
 
@@ -282,30 +259,17 @@ func probeOneMirror(ctx context.Context, client *http.Client, candidate string, 
 	return res
 }
 
-func containsString(list []string, target string) bool {
-	for _, s := range list {
-		if s == target {
-			return true
-		}
-	}
-	return false
-}
-
 // pushManifestBranch 通过 GitHub Git Data API 将 update.json 原子提交到孤立分支 branch（不触碰 master）。
 func pushManifestBranch(repo, branch, tag string, data []byte) error {
 	api := "repos/" + repo
-	blobBody, err := json.Marshal(map[string]string{
+	blobSHA, err := ghPostJSON(api+"/git/blobs", map[string]string{
 		"content":  base64.StdEncoding.EncodeToString(data),
 		"encoding": "base64",
 	})
 	if err != nil {
 		return err
 	}
-	blobSHA, err := ghWithInput(blobBody, "api", api+"/git/blobs", "--input", "-", "--jq", ".sha")
-	if err != nil {
-		return err
-	}
-	treeBody, err := json.Marshal(map[string]any{
+	treeSHA, err := ghPostJSON(api+"/git/trees", map[string]any{
 		"tree": []map[string]string{{
 			"path": "update.json",
 			"mode": "100644",
@@ -313,10 +277,6 @@ func pushManifestBranch(repo, branch, tag string, data []byte) error {
 			"sha":  blobSHA,
 		}},
 	})
-	if err != nil {
-		return err
-	}
-	treeSHA, err := ghWithInput(treeBody, "api", api+"/git/trees", "--input", "-", "--jq", ".sha")
 	if err != nil {
 		return err
 	}
@@ -332,11 +292,7 @@ func pushManifestBranch(repo, branch, tag string, data []byte) error {
 	if exists {
 		commitPayload["parents"] = []string{parentSHA}
 	}
-	commitBody, err := json.Marshal(commitPayload)
-	if err != nil {
-		return err
-	}
-	commitSHA, err := ghWithInput(commitBody, "api", api+"/git/commits", "--input", "-", "--jq", ".sha")
+	commitSHA, err := ghPostJSON(api+"/git/commits", commitPayload)
 	if err != nil {
 		return err
 	}
@@ -346,6 +302,14 @@ func pushManifestBranch(repo, branch, tag string, data []byte) error {
 	}
 	_, err = gh("api", api+"/git/refs", "-f", "ref=refs/heads/"+branch, "-f", "sha="+commitSHA, "--silent")
 	return err
+}
+
+func ghPostJSON(endpoint string, payload any) (string, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return ghWithInput(body, "api", endpoint, "--input", "-", "--jq", ".sha")
 }
 
 func findBranchHead(api, branch string) (sha string, exists bool, err error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -64,7 +65,11 @@ func runPackage(args []string) error {
 			return err
 		}
 	}
-	if err := thirdparty.WriteNotices(filepath.Join(*out, noticesAsset)); err != nil {
+	bi, err := buildinfo.ReadFile(exe)
+	if err != nil {
+		return fmt.Errorf("read build info from %s: %w", exe, err)
+	}
+	if err := thirdparty.WriteNoticesFor(filepath.Join(*out, noticesAsset), bi); err != nil {
 		return fmt.Errorf("export notices: %w", err)
 	}
 	for _, name := range []string{portableAsset(*version), noticesAsset, sourceBundle} {

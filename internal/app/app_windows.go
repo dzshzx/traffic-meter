@@ -58,14 +58,15 @@ type app struct {
 	updateTimer *time.Timer
 
 	// 以下字段仅在主线程访问。
-	settings  settings.Settings
-	painter   strip.Painter
-	host      *strip.Host
-	tray      *mygo.Tray
-	last      snapshot
-	trayText  string
-	history   *historyWindow
-	updateWin *updateWindow
+	settings   settings.Settings
+	painter    strip.Painter
+	host       *strip.Host
+	tray       *mygo.Tray
+	last       snapshot
+	trayText   string
+	history    *historyWindow
+	updateWin  *updateWindow
+	updateSnap updater.Snapshot
 	// autostartOn 为最近一次读取到的开机自启开关状态。
 	autostartOn bool
 	done        chan struct{}
@@ -88,11 +89,12 @@ func Run(inst *winapp.Instance) int {
 		CacheDir:          paths.Updates,
 		SkippedVersion:    a.getSkippedVersion,
 		SetSkippedVersion: a.saveSkippedVersion,
-		OnChange:          func(updater.Snapshot) { mygo.RunOnMain(a.refreshUpdateWindow) },
+		OnChange:          func(snap updater.Snapshot) { mygo.RunOnMain(func() { a.onUpdateChange(snap) }) },
 		OnCheckDone:       func(res updater.CheckResult) { mygo.RunOnMain(func() { a.onUpdateCheckDone(res) }) },
 		OnInstalled:       func() { mygo.RunOnMain(mygo.App.Quit) },
 		Log:               a.log.add,
 	})
+	a.updateSnap = a.updater.Snapshot()
 	a.loadHistory()
 	// 启用 CPU 渲染器：状态条和历史窗口体积很小，而 Direct3D 设备会占用数十 MB 驱动内存。
 	_ = os.Setenv("MYGO_GPU", "0")
@@ -309,6 +311,11 @@ func (a *app) scheduleAutoUpdate() {
 }
 
 func (a *app) onUpdateCheckDone(res updater.CheckResult) {
+	select {
+	case <-a.done:
+		return
+	default:
+	}
 	// 自动检查绝不主动弹窗，仅在右键菜单中标出红点提示。
 	if !res.Manual {
 		return
@@ -327,18 +334,33 @@ func (a *app) onUpdateCheckDone(res updater.CheckResult) {
 }
 
 func (a *app) showUpdate() {
-	if !a.updater.Snapshot().Available {
+	a.updateSnap = a.updater.Snapshot()
+	if !a.updateSnap.Available {
 		return
 	}
 	if a.updateWin == nil {
-		a.updateWin = newUpdateWindow(a)
+		a.updateWin = newUpdateWindow(a, a.updateSnap)
+	} else {
+		a.updateWin.refresh(a.updateSnap)
 	}
 	a.updateWin.show()
 }
 
-func (a *app) refreshUpdateWindow() {
+func (a *app) onUpdateChange(_ updater.Snapshot) {
+	select {
+	case <-a.done:
+		return
+	default:
+	}
+	// 主线程直接读取 Manager 最新快照，避免锁外异步投递导致的状态乱序覆盖。
+	snap := a.updater.Snapshot()
+	a.updateSnap = snap
 	if a.updateWin != nil {
-		a.updateWin.refresh()
+		a.updateWin.refresh(snap)
+		return
+	}
+	if snap.State == updater.StateError && snap.Available {
+		a.showUpdate()
 	}
 }
 

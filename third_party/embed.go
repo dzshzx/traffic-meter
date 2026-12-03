@@ -46,15 +46,17 @@ var components = []component{
 
 var buildInfo = debug.ReadBuildInfo
 
-func (c component) version() string {
+func (c component) version(info *debug.BuildInfo) string {
 	switch {
 	case c.toolchain:
+		if info != nil && info.GoVersion != "" {
+			return info.GoVersion
+		}
 		return runtime.Version()
 	case !c.module:
 		return ""
 	}
-	info, ok := buildInfo()
-	if !ok {
+	if info == nil {
 		return ""
 	}
 	for _, dep := range info.Deps {
@@ -69,9 +71,9 @@ func (c component) version() string {
 	return ""
 }
 
-func (c component) heading() string {
+func (c component) heading(info *debug.BuildInfo) string {
 	h := c.name
-	if v := c.version(); v != "" {
+	if v := c.version(info); v != "" {
 		h += " " + v
 	}
 	return h + " - " + c.spdx
@@ -80,22 +82,34 @@ func (c component) heading() string {
 // Notice 返回嵌入的 NOTICE.md 正文。
 func Notice() string { return text("NOTICE.md") }
 
-// Notices 返回完整的第三方许可声明：NOTICE.md 正文及所有内置组件的许可全文（含 LGPL-2.1）。
+// Notices 返回当前运行程序的完整第三方许可声明：NOTICE.md 正文及所有内置组件的许可全文（含 LGPL-2.1）。
 func Notices() string {
+	info, _ := buildInfo()
+	return NoticesFor(info)
+}
+
+// NoticesFor 按指定可执行文件的 BuildInfo 生成完整的第三方许可声明（供交叉发版打包读取目标 EXE 版本）。
+func NoticesFor(info *debug.BuildInfo) string {
 	var b strings.Builder
 	b.WriteString(Notice())
 	for _, c := range components {
-		b.WriteString("\n\n---\n" + c.heading() + "\n---\n" + text(c.file))
+		b.WriteString("\n\n---\n" + c.heading(info) + "\n---\n" + text(c.file))
 	}
 	return b.String()
 }
 
-// WriteNotices 将完整的第三方许可声明以 UTF-8 写入 path（供 --third-party-notices 与发版打包使用）。
+// WriteNotices 将当前运行程序的完整第三方许可声明以 UTF-8 写入 path。
 func WriteNotices(path string) error {
+	info, _ := buildInfo()
+	return WriteNoticesFor(path, info)
+}
+
+// WriteNoticesFor 按指定 BuildInfo 将完整的第三方许可声明以 UTF-8 写入 path。
+func WriteNoticesFor(path string, info *debug.BuildInfo) error {
 	if strings.TrimSpace(path) == "" {
 		return errors.New("缺少许可声明输出路径")
 	}
-	return os.WriteFile(path, []byte(Notices()), 0o644)
+	return os.WriteFile(path, []byte(NoticesFor(info)), 0o644)
 }
 
 func text(name string) string {

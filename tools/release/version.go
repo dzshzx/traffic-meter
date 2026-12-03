@@ -1,5 +1,3 @@
-//go:build !windows
-
 package main
 
 import (
@@ -13,7 +11,7 @@ import (
 // vsFixedFileInfoMagic 为 VS_FIXEDFILEINFO 的固定头：dwSignature (0xFEEF04BD) + dwStrucVersion (0x00010000)。
 var vsFixedFileInfoMagic = []byte{0xBD, 0x04, 0xEF, 0xFE, 0x00, 0x00, 0x01, 0x00}
 
-// checkFileVersion 在非 Windows 主机上直接解析 PE 资源节中的 VS_FIXEDFILEINFO，
+// checkFileVersion 直接解析 PE 资源节中的 VS_FIXEDFILEINFO，
 // 校验由 mygo build 写入的文件版本是否等于 X.Y.Z.0。
 func checkFileVersion(path, version string) error {
 	got, err := peFileVersion(path)
@@ -43,9 +41,11 @@ func peFileVersion(path string) (string, error) {
 	return parseVSFixedFileInfo(data)
 }
 
+const vsFixedFileInfoSize = 52
+
 func parseVSFixedFileInfo(rsrc []byte) (string, error) {
 	idx := bytes.Index(rsrc, vsFixedFileInfoMagic)
-	if idx < 0 || idx+16 > len(rsrc) {
+	if idx < 0 || idx+vsFixedFileInfoSize > len(rsrc) {
 		return "", errors.New("VS_FIXEDFILEINFO not found in .rsrc")
 	}
 	ms := binary.LittleEndian.Uint32(rsrc[idx+8 : idx+12])

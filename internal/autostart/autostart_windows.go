@@ -5,7 +5,6 @@ package autostart
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,25 +97,13 @@ func install() error {
 		return err
 	}
 	target := InstallPath()
-	if same(self, target) {
+	if winapp.SamePath(self, target) {
 		return nil
 	}
-	old := target + ".old"
-	_ = os.Remove(old)
-	if _, err := os.Stat(target); err == nil {
-		if err := os.Rename(target, old); err != nil {
-			return fmt.Errorf("替换 %s 失败：%w", target, err)
-		}
+	if err := atomicfile.ReplaceFile(self, target, target+".old"); err != nil {
+		return fmt.Errorf("替换 %s 失败：%w", target, err)
 	}
-	return atomicfile.Write(target, "", func(w io.Writer) error {
-		in, err := os.Open(self)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = in.Close() }()
-		_, err = io.Copy(w, in)
-		return err
-	})
+	return nil
 }
 
 func removeCopy() error {
@@ -129,10 +116,6 @@ func removeCopy() error {
 	}
 	_ = os.Remove(filepath.Dir(target))
 	return nil
-}
-
-func same(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
 func schtasks(args ...string) error {

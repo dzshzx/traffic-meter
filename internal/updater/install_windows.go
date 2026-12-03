@@ -3,13 +3,13 @@
 package updater
 
 import (
+	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -46,39 +46,31 @@ func Apply(downloadedPath, wantSHA256 string) error {
 		return err
 	}
 	installPath := autostart.InstallPath()
-	managed := samePath(self, installPath) || autostart.Enabled()
-	if managed {
-		return applyManaged(installPath, downloadedPath, wantSHA256)
-	}
-	return applyPortable(self, downloadedPath)
-}
-
-func applyManaged(installPath, downloadedPath, wantSHA256 string) error {
-	if !winapp.IsElevated() {
-		// 经 UAC 提权启动当前已受信任的本体执行替换，避免在临时目录运行未排除的新文件。
-		if !winapp.ElevateArgs(applyUpdateArg, downloadedPath, wantSHA256) {
-			return errors.New("已取消管理员授权，无法更新已安装的程序")
+	if winapp.SamePath(self, installPath) {
+		if !winapp.IsElevated() {
+			// 经 UAC 提权启动当前已受信任的本体执行替换，避免在临时目录运行未排除的新文件。
+			if !winapp.ElevateArgs(applyUpdateArg, downloadedPath, wantSHA256) {
+				return errors.New("已取消管理员授权，无法更新已安装的程序")
+			}
+			return nil
 		}
-		return nil
+		return replaceAndLaunch(installPath, downloadedPath, wantSHA256, false)
 	}
-	if err := replaceExecutable(installPath, downloadedPath); err != nil {
-		return err
-	}
-	return launchDetached(installPath, handoffArg)
+	return replaceAndLaunch(self, downloadedPath, wantSHA256, false)
 }
 
-func applyPortable(self, downloadedPath string) error {
-	if err := replaceExecutable(self, downloadedPath); err != nil {
-		return err
-	}
-	return launchDetached(self, handoffArg)
-}
-
-// ApplyElevatedUpdate 供 --apply-update 提权子命令调用：校验下载文件，停止正在运行的旧实例，
+// ApplyElevatedUpdate 供 --apply-update 提权子命令调用：先向官方更新清单核对 wantSHA256
+// （防止外部普通进程伪造任意哈希诱导提权写入），再停止旧实例、在受保护目录内边写边算 SHA-256
 // 原子替换 Program Files 下的安装副本，并按原开机自启配置重新拉起新版本。
 func ApplyElevatedUpdate(downloadedPath, wantSHA256 string) error {
 	if !winapp.IsElevated() {
 		return autostart.ErrNotElevated
+	}
+	if !isLowerHexSHA256(wantSHA256) {
+		return errors.New("更新校验和格式无效")
+	}
+	if err := verifyAgainstOfficialManifest(wantSHA256); err != nil {
+		return err
 	}
 	if err := VerifyFile(downloadedPath, wantSHA256); err != nil {
 		_ = os.Remove(downloadedPath)
@@ -87,42 +79,39 @@ func ApplyElevatedUpdate(downloadedPath, wantSHA256 string) error {
 	if !winapp.RequestQuit(15 * time.Second) {
 		return errors.New("正在运行的 Traffic Meter 没有退出")
 	}
-	installPath := autostart.InstallPath()
-	if err := replaceExecutable(installPath, downloadedPath); err != nil {
-		return err
-	}
-	if autostart.Enabled() {
-		return autostart.Start()
-	}
-	return launchDetached(installPath, handoffArg)
+	return replaceAndLaunch(autostart.InstallPath(), downloadedPath, wantSHA256, autostart.Enabled())
 }
 
-// replaceExecutable 先将 target 移作 .old，再通过原子写入把 downloadedPath 写到 target。
-// 若写入失败会尽量恢复原文件。
-func replaceExecutable(target, downloadedPath string) error {
-	oldPath := target + ".old"
-	_ = os.Remove(oldPath)
-	movedOld := false
-	if _, err := os.Stat(target); err == nil {
-		if err := os.Rename(target, oldPath); err != nil {
-			return fmt.Errorf("重命名旧程序失败：%w", err)
-		}
-		movedOld = true
-	}
-	err := atomicfile.Write(target, "", func(w io.Writer) error {
-		in, err := os.Open(downloadedPath)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = in.Close() }()
-		_, err = io.Copy(w, in)
-		return err
-	})
+// verifyAgainstOfficialManifest 向官方更新清单源拉取最新清单，确认待安装的 SHA-256 属于官方发布资产。
+func verifyAgainstOfficialManifest(wantSHA256 string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m, err := FetchManifest(ctx, nil, winapp.AppVersion(), DefaultManifestSources)
 	if err != nil {
-		if movedOld {
-			_ = os.Rename(oldPath, target)
-		}
-		return fmt.Errorf("写入新版本程序失败：%w", err)
+		return fmt.Errorf("提权核验官方更新清单失败：%w", err)
+	}
+	if m.Assets.Portable == nil || subtle.ConstantTimeCompare([]byte(m.Assets.Portable.SHA256), []byte(wantSHA256)) != 1 {
+		return errors.New("待安装文件的 SHA-256 与官方最新更新清单不符，已拒绝替换")
+	}
+	return nil
+}
+
+// replaceAndLaunch 在目标目录内边写边校验 SHA-256 原子替换 target 并拉起新版本：
+// useAutostart 为 true（仅限旧实例已退出后）时经登录计划任务拉起，否则以 --handoff 脱离拉起。
+func replaceAndLaunch(target, downloadedPath, wantSHA256 string, useAutostart bool) error {
+	if err := replaceExecutable(target, downloadedPath, wantSHA256); err != nil {
+		return err
+	}
+	if useAutostart {
+		return autostart.Start()
+	}
+	return launchDetached(target, handoffArg)
+}
+
+// replaceExecutable 在 target 同目录暂存并同步校验 SHA-256 后，将 target 移作 .old 并原子切换就位。
+func replaceExecutable(target, downloadedPath, wantSHA256 string) error {
+	if err := atomicfile.ReplaceFileVerified(downloadedPath, target, target+".old", wantSHA256); err != nil {
+		return fmt.Errorf("替换程序文件失败：%w", err)
 	}
 	_ = os.Remove(downloadedPath)
 	return nil
@@ -133,8 +122,4 @@ func launchDetached(exe string, args ...string) error {
 	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	return cmd.Start()
-}
-
-func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }

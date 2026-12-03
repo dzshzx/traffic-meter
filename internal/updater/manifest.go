@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -85,9 +84,14 @@ func ValidateManifest(m *Manifest) error {
 }
 
 func validateAsset(a *Asset) error {
-	if strings.TrimSpace(a.Name) == "" {
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
 		return errors.New("资产文件名为空")
 	}
+	if err := validateAssetFileName(name); err != nil {
+		return err
+	}
+	a.Name = name
 	if a.Size <= 0 {
 		return fmt.Errorf("资产大小无效：%d", a.Size)
 	}
@@ -110,7 +114,7 @@ func sanitizeHTTPSURLs(raw []string) ([]string, error) {
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		u := strings.TrimSpace(item)
-		if !isHTTPSURL(u) {
+		if !IsHTTPSURL(u) {
 			return nil, fmt.Errorf("下载地址必须使用 HTTPS：%q", item)
 		}
 		if _, dup := seen[u]; dup {
@@ -125,7 +129,8 @@ func sanitizeHTTPSURLs(raw []string) ([]string, error) {
 	return out, nil
 }
 
-func isHTTPSURL(raw string) bool {
+// IsHTTPSURL 报告 raw 是否为包含主机名的合法 HTTPS 地址。
+func IsHTTPSURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && strings.EqualFold(u.Scheme, "https") && u.Host != ""
 }
@@ -190,7 +195,8 @@ type sourceResult struct {
 	err      error
 }
 
-// FetchManifest 并发拉取多个更新清单源：权威源优先，权威源全部失败时选取合法镜像中的最高版本；
+// FetchManifest 并发拉取多个更新清单源：权威源优先，权威源全部完成且有有效结果时立即取消
+// 其余未完成的镜像请求并返回；权威源全部失败时选取合法镜像中的最高版本；
 // 同版本出现不同 SHA-256 时判定为冲突并拒绝。
 func FetchManifest(ctx context.Context, client *http.Client, currentVersion string, sources []ManifestSource) (*Manifest, error) {
 	if len(sources) == 0 {
@@ -199,19 +205,40 @@ func FetchManifest(ctx context.Context, client *http.Client, currentVersion stri
 	ctx, cancel := context.WithTimeout(ctx, manifestTimeout)
 	defer cancel()
 
-	hc := cloneNoDowngradeClient(client, manifestTimeout)
-	results := make([]sourceResult, len(sources))
-	var wg sync.WaitGroup
-	for i, src := range sources {
-		wg.Add(1)
-		go func(idx int, s ManifestSource) {
-			defer wg.Done()
+	hc := HTTPSOnlyClient(client, manifestTimeout)
+	ch := make(chan sourceResult, len(sources))
+	authTotal := 0
+	for _, src := range sources {
+		if src.Authoritative {
+			authTotal++
+		}
+		go func(s ManifestSource) {
 			m, err := fetchOneManifest(ctx, hc, currentVersion, s)
-			results[idx] = sourceResult{source: s, manifest: m, err: err}
-		}(i, src)
+			ch <- sourceResult{source: s, manifest: m, err: err}
+		}(src)
 	}
-	wg.Wait()
-	return selectManifest(results)
+
+	var auth, mirrors []*Manifest
+	var errs []string
+	authDone := 0
+	for range len(sources) {
+		r := <-ch
+		if r.source.Authoritative {
+			authDone++
+		}
+		if r.err != nil {
+			errs = append(errs, r.err.Error())
+		} else if r.source.Authoritative {
+			auth = append(auth, r.manifest)
+		} else {
+			mirrors = append(mirrors, r.manifest)
+		}
+		if authTotal > 0 && authDone == authTotal && len(auth) > 0 {
+			cancel()
+			return pickHighestVerified(auth)
+		}
+	}
+	return selectManifest(auth, mirrors, errs)
 }
 
 func fetchOneManifest(ctx context.Context, client *http.Client, currentVersion string, src ManifestSource) (*Manifest, error) {
@@ -219,7 +246,7 @@ func fetchOneManifest(ctx context.Context, client *http.Client, currentVersion s
 	if err != nil {
 		return nil, err
 	}
-	if !isHTTPSURL(reqURL) {
+	if !IsHTTPSURL(reqURL) {
 		return nil, fmt.Errorf("更新源必须使用 HTTPS：%s", src.URL)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -260,20 +287,7 @@ func appendCacheBuster(rawURL string, unixSec int64) (string, error) {
 	return u.String(), nil
 }
 
-func selectManifest(results []sourceResult) (*Manifest, error) {
-	var auth, mirrors []*Manifest
-	var errs []string
-	for _, r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err.Error())
-			continue
-		}
-		if r.source.Authoritative {
-			auth = append(auth, r.manifest)
-		} else {
-			mirrors = append(mirrors, r.manifest)
-		}
-	}
+func selectManifest(auth, mirrors []*Manifest, errs []string) (*Manifest, error) {
 	if len(auth) > 0 {
 		return pickHighestVerified(auth)
 	}
@@ -310,7 +324,9 @@ func pickHighestVerified(candidates []*Manifest) (*Manifest, error) {
 	return best, nil
 }
 
-func cloneNoDowngradeClient(base *http.Client, timeout time.Duration) *http.Client {
+// HTTPSOnlyClient 基于 base 复制一个禁止重定向降级到非 HTTPS 且限制重定向次数的客户端；
+// 当 timeout > 0 时将客户端超时上限收敛到 timeout。
+func HTTPSOnlyClient(base *http.Client, timeout time.Duration) *http.Client {
 	var c http.Client
 	if base != nil {
 		c = *base

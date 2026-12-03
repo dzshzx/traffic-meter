@@ -72,7 +72,7 @@ func Download(ctx context.Context, client *http.Client, asset *Asset, cacheDir s
 		return finalPath, nil
 	}
 
-	hc := cloneNoDowngradeClient(client, 0)
+	hc := downloadHTTPClient(client)
 	var errs []string
 	for _, rawURL := range asset.URLs {
 		if err := ctx.Err(); err != nil {
@@ -92,10 +92,28 @@ func Download(ctx context.Context, client *http.Client, asset *Asset, cacheDir s
 
 func validateAssetFileName(name string) error {
 	clean := filepath.Base(name)
-	if clean != name || clean == "." || clean == ".." || strings.ContainsAny(name, `/\`) {
+	if clean != name || clean == "." || clean == ".." || strings.ContainsAny(name, `/\:`) ||
+		strings.Contains(name, "..") || filepath.VolumeName(name) != "" {
 		return fmt.Errorf("非法的资产文件名：%q", name)
 	}
 	return nil
+}
+
+const (
+	perSourceDownloadWait = 5 * time.Minute
+	downloadHeaderWait    = 15 * time.Second
+)
+
+func downloadHTTPClient(base *http.Client) *http.Client {
+	hc := HTTPSOnlyClient(base, 0)
+	if hc.Transport == nil {
+		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr := dt.Clone()
+			tr.ResponseHeaderTimeout = downloadHeaderWait
+			hc.Transport = tr
+		}
+	}
+	return hc
 }
 
 func tryReuseCached(path string, asset *Asset) (bool, error) {
@@ -117,10 +135,12 @@ func tryReuseCached(path string, asset *Asset) (bool, error) {
 }
 
 func downloadFromURL(ctx context.Context, client *http.Client, rawURL string, asset *Asset, finalPath string, onProgress ProgressFunc) error {
-	if !isHTTPSURL(rawURL) {
+	if !IsHTTPSURL(rawURL) {
 		return fmt.Errorf("下载地址必须使用 HTTPS：%s", rawURL)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	reqCtx, cancel := context.WithTimeout(ctx, perSourceDownloadWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
@@ -139,28 +159,25 @@ func downloadFromURL(ctx context.Context, client *http.Client, rawURL string, as
 	if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
 		return errors.New("下载源返回了 HTML 页面")
 	}
+	if resp.ContentLength > 0 && resp.ContentLength != asset.Size {
+		return fmt.Errorf("下载源返回大小不符：实际 %d 字节，期望 %d 字节", resp.ContentLength, asset.Size)
+	}
 
 	tmpPath := finalPath + ".download"
 	_ = os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 	written, gotHash, err := streamDownloadToTemp(resp.Body, tmpPath, asset.Size, onProgress)
 	if err != nil {
-		_ = os.Remove(tmpPath)
 		return err
 	}
 	if written != asset.Size {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("下载大小不符：实际 %d 字节，期望 %d 字节", written, asset.Size)
 	}
 	if subtle.ConstantTimeCompare([]byte(gotHash), []byte(asset.SHA256)) != 1 {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("下载文件 SHA-256 校验失败：实际 %s，期望 %s", gotHash, asset.SHA256)
 	}
 	_ = os.Remove(finalPath)
-	if err := os.Rename(tmpPath, finalPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return os.Rename(tmpPath, finalPath)
 }
 
 func streamDownloadToTemp(src io.Reader, tmpPath string, total int64, onProgress ProgressFunc) (int64, string, error) {

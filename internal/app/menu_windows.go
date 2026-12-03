@@ -136,7 +136,7 @@ func (a *app) openDataFolder() {
 
 // updateItem 按当前自更新状态生成菜单项：检查中禁用，有新版时标红点直接打开更新窗口，其余触发手动检查。
 func (a *app) updateItem() *mygo.MenuItem {
-	snap := a.updater.Snapshot()
+	snap := a.updateSnap
 	if snap.State == updater.StateChecking {
 		return &mygo.MenuItem{Label: "正在检查更新…", Disabled: true}
 	}

@@ -5,6 +5,7 @@ package winapp
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -30,6 +31,9 @@ func FileVersion(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if size == 0 {
+		return "", windows.ERROR_RESOURCE_DATA_NOT_FOUND
+	}
 	buf := make([]byte, size)
 	if err := windows.GetFileVersionInfo(path, 0, size, unsafe.Pointer(&buf[0])); err != nil {
 		return "", err
@@ -39,5 +43,11 @@ func FileVersion(path string) (string, error) {
 	if err := windows.VerQueryValue(unsafe.Pointer(&buf[0]), `\`, unsafe.Pointer(&info), &n); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%d.%d.%d", info.FileVersionMS>>16, info.FileVersionMS&0xffff, info.FileVersionLS>>16), nil
+	if info == nil || n < uint32(unsafe.Sizeof(*info)) {
+		runtime.KeepAlive(buf)
+		return "", windows.ERROR_RESOURCE_DATA_NOT_FOUND
+	}
+	ver := fmt.Sprintf("%d.%d.%d", info.FileVersionMS>>16, info.FileVersionMS&0xffff, info.FileVersionLS>>16)
+	runtime.KeepAlive(buf)
+	return ver, nil
 }
