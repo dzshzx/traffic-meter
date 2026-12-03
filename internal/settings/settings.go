@@ -23,6 +23,8 @@ type Settings struct {
 	Period history.Period `json:"history_period"`
 	// WeekStartsSunday 为 true 时以周日而非周一作为每周第一天。
 	WeekStartsSunday bool `json:"week_starts_sunday"`
+	// SkippedVersion 记录用户点击「跳过此版本」的版本号（如 "0.2.0"），自动检查将忽略该版本。
+	SkippedVersion string `json:"skipped_version,omitempty"`
 }
 
 // Default 返回全新安装时的默认配置：沿用维护者 TrafficMonitor 的显示项及按年汇总视图。

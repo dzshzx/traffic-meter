@@ -21,6 +21,7 @@ func TestLoadAndSave(t *testing.T) {
 	s.Toggle(strip.Today)
 	s.Connection = "Intel(R) Wi-Fi 6 AX201 160MHz"
 	s.Period = history.ByMonth
+	s.SkippedVersion = "0.2.0"
 	if err := Save(path, s); err != nil {
 		t.Fatal(err)
 	}

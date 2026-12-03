@@ -7,7 +7,7 @@ import (
 
 // Paths 保存应用使用的各类文件路径。
 type Paths struct {
-	History, Settings, Log string
+	History, Settings, Log, Updates string
 }
 
 // folderName 是应用在用户漫游应用数据目录下的子目录名，与 TrafficMonitor 的存放习惯一致。
@@ -24,6 +24,7 @@ func DefaultPaths() Paths {
 		History:  filepath.Join(dir, "history.csv"),
 		Settings: filepath.Join(dir, "settings.json"),
 		Log:      filepath.Join(dir, "events.log"),
+		Updates:  filepath.Join(dir, "updates"),
 	}
 }
 

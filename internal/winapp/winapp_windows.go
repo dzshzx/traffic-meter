@@ -60,6 +60,25 @@ func Acquire() (inst *Instance, ok bool, err error) {
 	return &Instance{mutex: m, quit: q}, true, nil
 }
 
+// AcquireWait 在最多 wait 时长内反复尝试获取单实例锁，用于更新重启后等待旧进程优雅退出并接管。
+// wait 小于等于 0 时行为与 Acquire 相同。
+func AcquireWait(wait time.Duration) (inst *Instance, ok bool, err error) {
+	if wait <= 0 {
+		return Acquire()
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		inst, ok, err = Acquire()
+		if err != nil || ok {
+			return inst, ok, err
+		}
+		if time.Now().After(deadline) {
+			return nil, false, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // OnQuitRequest 在独立协程中等待其他进程发来的退出请求，并在收到后执行一次 fn。
 func (i *Instance) OnQuitRequest(fn func()) {
 	go func() {
@@ -105,4 +124,9 @@ func Elevate(params string) bool {
 	}
 	return windows.ShellExecute(0, windows.StringToUTF16Ptr("runas"), windows.StringToUTF16Ptr(exe),
 		windows.StringToUTF16Ptr(params), nil, windows.SW_SHOWNORMAL) == nil
+}
+
+// ElevateArgs 通过 UAC 弹窗以提权方式附带多个已安全转义的命令行参数重新启动当前可执行文件。
+func ElevateArgs(args ...string) bool {
+	return Elevate(windows.ComposeCommandLine(args))
 }

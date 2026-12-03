@@ -8,6 +8,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,12 +24,16 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/sensors"
 	"github.com/dzshzx/traffic-meter/internal/settings"
 	"github.com/dzshzx/traffic-meter/internal/strip"
+	"github.com/dzshzx/traffic-meter/internal/updater"
 	"github.com/dzshzx/traffic-meter/internal/winapp"
 	"github.com/egoist/mygo"
 )
 
 // saveEvery 是今日流量落盘的时间间隔：崩溃或断电时最多丢失该时长内的数据。
-const saveEvery = 30 * time.Second
+const (
+	saveEvery       = 30 * time.Second
+	autoUpdateDelay = 3 * time.Second
+)
 
 type app struct {
 	paths Paths
@@ -43,14 +48,24 @@ type app struct {
 	connMu     sync.Mutex
 	connection string
 
+	// skippedMu 隔离自更新后台协程与主线程对已跳过版本号的读写。
+	skippedMu      sync.Mutex
+	skippedVersion string
+
+	// updater 管理后台自动与手动检查更新、下载校验与安装重启。
+	updater     *updater.Manager
+	timerMu     sync.Mutex
+	updateTimer *time.Timer
+
 	// 以下字段仅在主线程访问。
-	settings settings.Settings
-	painter  strip.Painter
-	host     *strip.Host
-	tray     *mygo.Tray
-	last     snapshot
-	trayText string
-	history  *historyWindow
+	settings  settings.Settings
+	painter   strip.Painter
+	host      *strip.Host
+	tray      *mygo.Tray
+	last      snapshot
+	trayText  string
+	history   *historyWindow
+	updateWin *updateWindow
 	// autostartOn 为最近一次读取到的开机自启开关状态。
 	autostartOn bool
 	done        chan struct{}
@@ -67,6 +82,17 @@ func Run(inst *winapp.Instance) int {
 		done:     make(chan struct{}),
 	}
 	a.connection = a.settings.Connection
+	a.skippedVersion = a.settings.SkippedVersion
+	a.updater = updater.NewManager(updater.Options{
+		CurrentVersion:    winapp.AppVersion(),
+		CacheDir:          paths.Updates,
+		SkippedVersion:    a.getSkippedVersion,
+		SetSkippedVersion: a.saveSkippedVersion,
+		OnChange:          func(updater.Snapshot) { mygo.RunOnMain(a.refreshUpdateWindow) },
+		OnCheckDone:       func(res updater.CheckResult) { mygo.RunOnMain(func() { a.onUpdateCheckDone(res) }) },
+		OnInstalled:       func() { mygo.RunOnMain(mygo.App.Quit) },
+		Log:               a.log.add,
+	})
 	a.loadHistory()
 	// 启用 CPU 渲染器：状态条和历史窗口体积很小，而 Direct3D 设备会占用数十 MB 驱动内存。
 	_ = os.Setenv("MYGO_GPU", "0")
@@ -97,12 +123,23 @@ func (a *app) start() {
 	}
 	a.log.add("启动" + map[bool]string{true: "（管理员）", false: ""}[winapp.IsElevated()])
 	a.refreshAutostart()
+	go updater.CleanupOld()
+	a.scheduleAutoUpdate()
 	go a.capture()
 }
 
-// stop 结束采集协程、保存数据并移除状态条；仅执行一次。
+// stop 结束采集协程、取消更新任务、保存数据并移除状态条；仅执行一次。
 func (a *app) stop() {
 	a.stopOnce.Do(func() {
+		a.timerMu.Lock()
+		if a.updateTimer != nil {
+			a.updateTimer.Stop()
+			a.updateTimer = nil
+		}
+		a.timerMu.Unlock()
+		if a.updater != nil {
+			a.updater.Close()
+		}
 		close(a.done)
 		a.save()
 		if a.host != nil {
@@ -238,11 +275,91 @@ func (a *app) setSettings(s settings.Settings) {
 	a.connMu.Lock()
 	a.connection = s.Connection
 	a.connMu.Unlock()
+	a.skippedMu.Lock()
+	a.skippedVersion = s.SkippedVersion
+	a.skippedMu.Unlock()
 	if err := settings.Save(a.paths.Settings, s); err != nil {
 		a.log.add("保存设置失败：" + err.Error())
 	}
 	look, ok := strip.Taskbar()
 	a.present(a.last, look, ok)
+}
+
+func (a *app) getSkippedVersion() string {
+	a.skippedMu.Lock()
+	defer a.skippedMu.Unlock()
+	return a.skippedVersion
+}
+
+func (a *app) saveSkippedVersion(ver string) {
+	a.skippedMu.Lock()
+	a.skippedVersion = ver
+	a.skippedMu.Unlock()
+	mygo.RunOnMain(func() {
+		s := a.settings
+		s.SkippedVersion = ver
+		a.setSettings(s)
+	})
+}
+
+func (a *app) scheduleAutoUpdate() {
+	a.timerMu.Lock()
+	defer a.timerMu.Unlock()
+	a.updateTimer = time.AfterFunc(autoUpdateDelay, a.updater.CheckAuto)
+}
+
+func (a *app) onUpdateCheckDone(res updater.CheckResult) {
+	// 自动检查绝不主动弹窗，仅在右键菜单中标出红点提示。
+	if !res.Manual {
+		return
+	}
+	if res.Err != nil {
+		a.message(mygo.MessageError, "检查更新失败", res.Err.Error())
+		return
+	}
+	if res.HasUpdate {
+		a.showUpdate()
+		return
+	}
+	if res.UpToDate {
+		a.message(mygo.MessageInfo, "已是最新版本", fmt.Sprintf("当前版本 v%s 已是最新版本。", winapp.AppVersion()))
+	}
+}
+
+func (a *app) showUpdate() {
+	if !a.updater.Snapshot().Available {
+		return
+	}
+	if a.updateWin == nil {
+		a.updateWin = newUpdateWindow(a)
+	}
+	a.updateWin.show()
+}
+
+func (a *app) refreshUpdateWindow() {
+	if a.updateWin != nil {
+		a.updateWin.refresh()
+	}
+}
+
+func (a *app) skipUpdate() {
+	a.updater.Skip()
+	if a.updateWin != nil {
+		a.updateWin.close()
+	}
+}
+
+func (a *app) dismissUpdate() {
+	a.updater.Dismiss()
+	if a.updateWin != nil {
+		a.updateWin.close()
+	}
+}
+
+// updateClosed 清空已关闭更新窗口的引用，并在 mygo 释放帧后归还内存给系统。
+func (a *app) updateClosed() {
+	a.updateWin = nil
+	time.AfterFunc(5*time.Second, debug.FreeOSMemory)
 }
 
 func (a *app) showHistory() {

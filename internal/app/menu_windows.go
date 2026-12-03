@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/traffic-meter/internal/autostart"
 	"github.com/dzshzx/traffic-meter/internal/strip"
+	"github.com/dzshzx/traffic-meter/internal/updater"
 	"github.com/dzshzx/traffic-meter/internal/winapp"
 	"github.com/egoist/mygo"
 )
@@ -30,6 +31,7 @@ func (a *app) menuItems() []*mygo.MenuItem {
 		a.autostartItem(),
 		{Label: "导入 TrafficMonitor 历史流量…", Click: click(a.importDialog)},
 		{Label: "打开数据文件夹", Click: click(a.openDataFolder)},
+		a.updateItem(),
 		mygo.Separator(),
 		{Label: "退出", Click: click(mygo.App.Quit)},
 	}
@@ -130,6 +132,18 @@ func (a *app) importDialog() {
 
 func (a *app) openDataFolder() {
 	_ = mygo.Shell.OpenPath(filepath.Dir(a.paths.History))
+}
+
+// updateItem 按当前自更新状态生成菜单项：检查中禁用，有新版时标红点直接打开更新窗口，其余触发手动检查。
+func (a *app) updateItem() *mygo.MenuItem {
+	snap := a.updater.Snapshot()
+	if snap.State == updater.StateChecking {
+		return &mygo.MenuItem{Label: "正在检查更新…", Disabled: true}
+	}
+	if snap.Available {
+		return &mygo.MenuItem{Label: "● 发现新版本 v" + snap.LatestVersion + "…", Click: click(a.showUpdate)}
+	}
+	return &mygo.MenuItem{Label: "检查更新…", Click: click(a.updater.CheckManual)}
 }
 
 func (a *app) message(kind mygo.MessageType, title, text string) {

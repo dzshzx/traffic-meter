@@ -11,8 +11,12 @@ import (
 	"github.com/dzshzx/traffic-meter/internal/app"
 	"github.com/dzshzx/traffic-meter/internal/autostart"
 	"github.com/dzshzx/traffic-meter/internal/sensors"
+	"github.com/dzshzx/traffic-meter/internal/updater"
 	"github.com/dzshzx/traffic-meter/internal/winapp"
+	thirdparty "github.com/dzshzx/traffic-meter/third_party"
 )
+
+const handoffTimeout = 15 * time.Second
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -33,6 +37,8 @@ func run(args []string) int {
 		err = install()
 	case cmdUninstall:
 		err = uninstall()
+	case cmdApplyUpdate:
+		err = updater.ApplyElevatedUpdate(r.path, r.sha256)
 	case cmdQuit:
 		err = stopRunning()
 	case cmdImport:
@@ -41,6 +47,8 @@ func run(args []string) int {
 		err = probe(r.path)
 	case cmdScreenshot:
 		err = app.Screenshot(r.path)
+	case cmdThirdPartyNotices:
+		err = thirdparty.WriteNotices(r.path)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -58,7 +66,16 @@ func runGUI(r route) int {
 			return 0
 		}
 	}
-	inst, ok, err := winapp.Acquire()
+	var (
+		inst *winapp.Instance
+		ok   bool
+		err  error
+	)
+	if r.handoff {
+		inst, ok, err = winapp.AcquireWait(handoffTimeout)
+	} else {
+		inst, ok, err = winapp.Acquire()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
