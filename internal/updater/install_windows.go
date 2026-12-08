@@ -82,7 +82,7 @@ func ApplyElevatedUpdate(downloadedPath, wantSHA256 string) error {
 	return replaceAndLaunch(autostart.InstallPath(), downloadedPath, wantSHA256, autostart.Enabled())
 }
 
-// verifyAgainstOfficialManifest 向官方更新清单源拉取最新清单，确认待安装的 SHA-256 属于官方发布资产。
+// verifyAgainstOfficialManifest 向官方更新清单源拉取最新清单，确认待安装的 SHA-256 属于官方发布文件。
 func verifyAgainstOfficialManifest(wantSHA256 string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

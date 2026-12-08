@@ -29,7 +29,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// saveEvery 是今日流量落盘的时间间隔：崩溃或断电时最多丢失该时长内的数据。
+// saveEvery 是今日流量写入文件的时间间隔：崩溃或断电时最多丢失该时长内的数据。
 const (
 	saveEvery       = 30 * time.Second
 	autoUpdateDelay = 3 * time.Second
@@ -40,7 +40,7 @@ type app struct {
 	log   *eventLog
 	store *history.Store
 	// saveMu 隔离采集协程的定期保存与退出时的保存；
-	// savedVersion 记录当前已落盘的 store 版本号。
+	// savedVersion 记录当前已保存的 store 版本号。
 	saveMu       sync.Mutex
 	savedVersion uint64
 

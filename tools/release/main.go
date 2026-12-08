@@ -1,4 +1,4 @@
-// Command release 负责 Traffic Meter Windows 发布资产的打包、发布与自更新清单生成。
+// Command release 负责 Traffic Meter Windows 发布文件的打包、发布与自更新清单生成。
 // next-version、package、publish 与 manifest 均可在 Linux CI 中直接运行。
 //
 //	release next-version -bump patch|minor|major -branch <default branch> [-dry-run]

@@ -36,7 +36,7 @@ func releaseAssets(version string) []string {
 	return names
 }
 
-// runPackage 将 mygo 构建产物整理为发布资产并写入空目录，同时校验 PE 文件版本、
+// runPackage 将 mygo 构建产物整理为发布文件并写入空目录，同时校验 PE 文件版本、
 // 源码包固定哈希与全部 .sha256 文件。
 func runPackage(args []string) error {
 	fs := flag.NewFlagSet("package", flag.ContinueOnError)
@@ -80,7 +80,7 @@ func runPackage(args []string) error {
 	return checkAssets(*out, *version)
 }
 
-// checkAssets 校验 dir 中是否恰好包含全部发布资产、所有校验和文件是否匹配，
+// checkAssets 校验 dir 中是否恰好包含全部发布文件、所有校验和文件是否匹配，
 // 以及 PawnIO 源码包是否与 NOTICE.md 中固定的 SHA-256 一致。
 func checkAssets(dir, version string) error {
 	entries, err := os.ReadDir(dir)

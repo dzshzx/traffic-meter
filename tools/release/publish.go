@@ -149,8 +149,8 @@ func runNextVersion(args []string) error {
 	return nil
 }
 
-// runPublish 在 GitHub Actions 中汇总 package 输出的发布资产，并在非 dry-run 时将其作为
-// 当前提交的 Release 发布。执行顺序：清理旧草稿 → 创建草稿并上传全部资产 → API 打附注 tag → 转正式发布。
+// runPublish 在 GitHub Actions 中汇总 package 输出的发布文件，并在非 dry-run 时将其作为
+// 当前提交的 Release 发布。执行顺序：清理旧草稿 → 创建草稿并上传全部发布文件 → API 打附注 tag → 转正式发布。
 func runPublish(args []string) error {
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
 	version := fs.String("version", "", "release version X.Y.Z")
