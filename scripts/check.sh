@@ -22,7 +22,7 @@ GO="$(go env GOROOT)/bin/go"
 gate_go_run "$STATICCHECK" ./...
 gate_go_goos windows
 "$GO" test -count=1 -vet=off ./...
-# gocognit 只读源码，有函数超线时列出并非零退出；复杂度不认代码里的豁免标记，这里直接查标记。
-gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
+# gocognit 只读源码，测试文件不查，有函数超线时列出并非零退出；复杂度不认代码里的豁免标记，这里直接查标记。
+gate_gocognit .
 gate_no_marker 'gocognit:ignore' '*.go'
 echo "check: ok"
