@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 检查（wt check 跑它）：只含能在 Linux 上跑的检查。
+# 检查（wt land 合入前跑它）：只含能在 Linux 上跑的检查。
 # Windows 上的 go test 与实机验收见 AGENTS.md。
 # 用法：bash scripts/check.sh
 set -euo pipefail
