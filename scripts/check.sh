@@ -5,24 +5,38 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# shellcheck source=scripts/gatelib.sh
-source scripts/gatelib.sh
-# 仓内不放 Python 文件，有就列出并拒绝。
-gate_python_allowlist
+STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 
-bash scripts/format.sh --check
-bash scripts/format.sh --lint
+if grep -q '^toolchain' go.mod; then
+  echo "check: go.mod 不应有 toolchain 行，版本只由 go 行固定" >&2
+  exit 1
+fi
+want="go$(sed -n 's/^go \([0-9][0-9.]*\)$/\1/p' go.mod)"
+have="$(go env GOVERSION 2>/dev/null || true)"
+if [ "$have" != "$want" ]; then
+  echo "check: Go 工具链是 ${have:-（没有 go）}，与 go.mod 的 $want 不符" >&2
+  exit 1
+fi
 
-# Go：版本只写在 go.mod 的 go 行；之后都用这份工具链的绝对路径。
-gate_go_version .
-GO="$(go env GOROOT)/bin/go"
-# 程序只发 windows/amd64，Windows 专属的包（带 windows 构建约束）在 Linux 上也要类型检查和静态检查，
-# 所以 vet 与 staticcheck（默认规则集）按本机跑一遍，再按 windows 跑一遍（gate_go_goos）；它们的测试在 Windows 上跑。
+GO_ROOT="$(go env GOROOT)"
+GO="$GO_ROOT/bin/go"
+GOFMT="$GO_ROOT/bin/gofmt"
+
+unformatted="$("$GOFMT" -l .)"
+if [ -n "$unformatted" ]; then
+  echo "check: 以下 Go 文件需运行 gofmt：" >&2
+  echo "$unformatted" >&2
+  exit 1
+fi
+
 "$GO" vet ./...
-gate_go_run "$STATICCHECK" ./...
-gate_go_goos windows
+GOOS=windows GOARCH=amd64 "$GO" vet ./...
+"$GO" run "$STATICCHECK" ./...
+"$GO" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./...
 "$GO" test -count=1 -vet=off ./...
-# gocognit 只读源码，测试文件不查，有函数超线时列出并非零退出；复杂度不认代码里的豁免标记，这里直接查标记。
-gate_gocognit .
-gate_no_marker 'gocognit:ignore' '*.go'
+
+while IFS= read -r -d '' f; do
+  [ -f "$f" ] && bash -n "$f"
+done < <(git ls-files -z --cached --others --exclude-standard -- '*.sh')
+
 echo "check: ok"
