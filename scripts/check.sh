@@ -37,7 +37,9 @@ GOPROXY="$STATICCHECK_GOPROXY" "$GO" run -exec "env GOOS=windows GOARCH=amd64" "
 "$GO" test -count=1 -vet=off ./...
 
 while IFS= read -r -d '' f; do
-  [ -f "$f" ] && bash -n "$f"
+  if [ -f "$f" ]; then
+    bash -n "$f"
+  fi
 done < <(git ls-files -z --cached --others --exclude-standard -- '*.sh')
 
 echo "check: ok"
