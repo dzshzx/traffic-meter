@@ -66,7 +66,7 @@ func TestMiuixViewsAndPreviews(t *testing.T) {
 		{Date: history.Date{Year: 2026, Month: 12, Day: 3}, Up: 3 << 30, Down: 9 << 30},
 	}
 	for _, dark := range []bool{false, true} {
-		st := newHistoryViewState(histDays, 0, true)
+		st := newHistoryViewState(histDays, history.ByDay, true)
 		tt := ui.NewTesterWith(func() { buildHistoryView(st, nil) },
 			640, 560, ui.TesterOptions{Dark: dark})
 		tt.SetScale(1.75)
@@ -113,6 +113,13 @@ func TestMiuixThemePaletteSlots(t *testing.T) {
 		}
 		if got, want := th.Resolve(s.Palette.Text), tc.p.ink; got != want {
 			t.Fatalf("%s Resolve(Palette.Text) = %+v, want %+v", tc.name, got, want)
+		}
+		wantBar := tc.p.accent.Alpha(float32(64) / 255)
+		if tc.name == "dark" {
+			wantBar = tc.p.accent.Alpha(float32(96) / 255)
+		}
+		if got := th.Resolve(historyBarFill); got != wantBar {
+			t.Fatalf("%s Resolve(historyBarFill) = %+v, want %+v", tc.name, got, wantBar)
 		}
 	}
 }
@@ -209,11 +216,11 @@ func TestUpdateViewReactiveSignals(t *testing.T) {
 
 func TestHistoryViewReactiveSignals(t *testing.T) {
 	// 从空记录起步，验证空态文案以及后续填充、周期切换、周起始日切换与今日增量刷新。
-	st := newHistoryViewState(nil, 0, true)
+	st := newHistoryViewState(nil, history.ByDay, true)
 
-	var periods []int
+	var periods []history.Period
 	tt := ui.NewTester(func() {
-		buildHistoryView(st, func(p int) {
+		buildHistoryView(st, func(p history.Period) {
 			periods = append(periods, p)
 		})
 	}, 640, 560)
@@ -238,7 +245,7 @@ func TestHistoryViewReactiveSignals(t *testing.T) {
 	if err := tt.Click("周"); err != nil {
 		t.Fatal(err)
 	}
-	if len(periods) != 1 || periods[0] != 1 {
+	if len(periods) != 1 || periods[0] != history.ByWeek {
 		t.Fatalf("unexpected period changes: %v", periods)
 	}
 	if !tt.HasText("2026/第 49 周") || !tt.HasText("5.00 GB") {

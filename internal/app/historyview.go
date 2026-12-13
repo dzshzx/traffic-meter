@@ -23,10 +23,17 @@ type historyViewState struct {
 	weekStartsSunday *ui.Signal[bool]
 }
 
-func newHistoryViewState(days []history.Day, period int, weekStartsSunday bool) *historyViewState {
+func periodIndex(p history.Period) int {
+	if i := slices.Index(history.Periods, p); i >= 0 {
+		return i
+	}
+	return 0
+}
+
+func newHistoryViewState(days []history.Day, period history.Period, weekStartsSunday bool) *historyViewState {
 	return &historyViewState{
 		days:             ui.NewSignalFunc(slices.Clone(days), slices.Equal),
-		period:           ui.NewSignal(period),
+		period:           ui.NewSignal(periodIndex(period)),
 		weekStartsSunday: ui.NewSignal(weekStartsSunday),
 	}
 }
@@ -61,7 +68,7 @@ var (
 	)
 	historyBarStyle     = s.Of(s.Height(22), s.Grow(1))
 	historyBarTextStyle = s.FontSize(13)
-	historyBarFill      = s.LightDark(miuixLight.accent.Alpha(float32(64)/255), miuixDark.accent.Alpha(float32(96)/255))
+	historyBarFill      = s.LightDark(s.Palette.Accent.Alpha(float32(64)/255), s.Palette.Accent.Alpha(float32(96)/255))
 
 	historyPeriodNames = func() []string {
 		names := make([]string, len(history.Periods))
@@ -86,14 +93,19 @@ func historySummary(days []history.Day) string {
 }
 
 // buildHistoryView 按 Miuix 风格绘制历史流量页面：顶部分段切换器与统计卡片，下方为表格卡片。
-func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
+func buildHistoryView(st *historyViewState, onPeriodChange func(history.Period)) {
 	applyMiuixTheme()
 	rows := ui.NewMemoFunc(func() []history.Row {
 		p := st.period.Get()
 		if p < 0 || p >= len(history.Periods) {
 			p = 0
 		}
-		return history.Group(st.days.Get(), history.Periods[p], st.weekStartsSunday.Get())
+		period := history.Periods[p]
+		weekStartsSunday := false
+		if period == history.ByWeek {
+			weekStartsSunday = st.weekStartsSunday.Get()
+		}
+		return history.Group(st.days.Get(), period, weekStartsSunday)
 	}, slices.Equal)
 	most := ui.NewMemo(func() uint64 {
 		var m uint64
@@ -110,7 +122,9 @@ func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
 			seg := miuixSegmented("汇总方式", st.period, historyPeriodNames...).Key("history-period")
 			if onPeriodChange != nil {
 				seg.OnChange(func() {
-					onPeriodChange(st.period.Peek())
+					if idx := st.period.Peek(); idx >= 0 && idx < len(history.Periods) {
+						onPeriodChange(history.Periods[idx])
+					}
 				})
 			}
 			ui.Spacer()

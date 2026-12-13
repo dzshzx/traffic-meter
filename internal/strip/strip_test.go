@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,18 +110,15 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	}
 }
 
-func TestDrawGrowsCanvasWhenWidthExceedsInitial(t *testing.T) {
+func TestDrawWideValuesWithoutClippingAndShrinksBack(t *testing.T) {
 	var p Painter
 	look := Look{Scale: 1.5, Height: 72, Dark: true}
 	cells := with(Cells(Default, values(), memTotal), func(c Cell) string {
 		return strings.Repeat(c.Sample, 3)
 	})
 	img := p.Draw(cells, look)
-	if p.canvasW <= 4*canvasStep {
-		t.Fatalf("expected canvasW to grow past %d, got %d", 4*canvasStep, p.canvasW)
-	}
-	// 验证超出初始 4*canvasStep 画布宽度的右侧区域确实有像素被绘制（未被裁剪）。
-	startX := int(float32(4*canvasStep) * look.Scale)
+	// 验证超出常规 256 DIP 宽度的右侧区域确实有像素被绘制（未被裁剪）。
+	startX := int(256 * look.Scale)
 	if img.W <= startX {
 		t.Fatalf("expected image wider than %d px, got %d", startX, img.W)
 	}
@@ -133,18 +131,24 @@ func TestDrawGrowsCanvasWhenWidthExceedsInitial(t *testing.T) {
 		}
 	}
 	if inkedRight == 0 {
-		t.Fatalf("expected inked pixels past x=%d after canvas growth", startX)
+		t.Fatalf("expected inked pixels past x=%d for wide cells", startX)
+	}
+	// 内容变窄后应随实际宽度收缩，不滞留历史峰值宽度。
+	narrow := p.Draw(Cells([]Item{Up, Down}, values(), memTotal), look)
+	if narrow.W >= startX {
+		t.Fatalf("expected narrow cells to shrink below %d px, got %d", startX, narrow.W)
 	}
 }
 
 func TestStripViewCleanGraph(t *testing.T) {
 	var p Painter
 	cells := Cells(Default, values(), memTotal)
-	tt := ui.NewTester(func() { p.view(cells, true) }, 4*canvasStep, 48)
-	t.Cleanup(tt.Close)
-	if p.width <= 0 {
-		t.Fatalf("expected positive strip width, got %v", p.width)
+	width, paint := p.layout(cells, true)
+	if width <= 0 {
+		t.Fatalf("expected positive strip width, got %v", width)
 	}
+	tt := ui.NewTester(func() { stripView(paint) }, max(1, float32(math.Ceil(float64(width)))), 48)
+	t.Cleanup(tt.Close)
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}
@@ -153,6 +157,26 @@ func TestStripViewCleanGraph(t *testing.T) {
 	}
 	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestDrawIgnoresInvalidLook(t *testing.T) {
+	var p Painter
+	cells := Cells(Default, values(), memTotal)
+	for _, look := range []Look{
+		{},
+		{Scale: 1, Height: 0},
+		{Scale: 1, Height: -10},
+		{Scale: -1, Height: 48},
+		{Scale: float32(math.NaN()), Height: 48},
+		{Scale: float32(math.Inf(1)), Height: 48},
+	} {
+		if img := p.Draw(cells, look); img.W != 0 || img.H != 0 || len(img.Pix) != 0 {
+			t.Fatalf("Draw(%+v) = %dx%d (%d bytes), want empty", look, img.W, img.H, len(img.Pix))
+		}
+	}
+	if img := p.Draw(cells, Look{Scale: 1.5, Height: 72, Dark: true}); img.W <= 0 || img.H != 72 {
+		t.Fatalf("Draw after invalid looks = %dx%d, want valid strip", img.W, img.H)
 	}
 }
 
