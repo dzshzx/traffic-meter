@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/dzshzx/traffic-meter/internal/format"
@@ -17,16 +18,16 @@ var historyColumns = []ui.TableColumn{
 }
 
 type historyViewState struct {
-	period  *ui.Signal[int]
-	rows    *ui.Signal[[]history.Row]
-	summary *ui.Signal[string]
+	days             *ui.Signal[[]history.Day]
+	period           *ui.Signal[int]
+	weekStartsSunday *ui.Signal[bool]
 }
 
-func newHistoryViewState(period int) *historyViewState {
+func newHistoryViewState(days []history.Day, period int, weekStartsSunday bool) *historyViewState {
 	return &historyViewState{
-		period:  ui.NewSignal(period),
-		rows:    ui.NewSignalFunc([]history.Row(nil), slices.Equal),
-		summary: ui.NewSignal(""),
+		days:             ui.NewSignalFunc(slices.Clone(days), slices.Equal),
+		period:           ui.NewSignal(period),
+		weekStartsSunday: ui.NewSignal(weekStartsSunday),
 	}
 }
 
@@ -41,7 +42,7 @@ var (
 	)
 	historySummaryTextStyle = s.Of(
 		s.FontSize(13),
-		s.TextColor(miuixInkMuted),
+		s.TextColor(s.Palette.TextMuted),
 		s.FontFeatures("tnum"),
 	)
 	historyTableCardStyle = s.Of(
@@ -50,7 +51,7 @@ var (
 		s.Padding(8, 12, 10, 12),
 	)
 	historyCellPrimaryStyle = s.Of(
-		s.TextColor(miuixInk),
+		s.TextColor(s.Palette.Text),
 		s.SingleLine(true),
 	)
 	historyCellNumericStyle = s.Of(
@@ -71,15 +72,38 @@ var (
 	}()
 )
 
+func historySummary(days []history.Day) string {
+	if len(days) == 0 {
+		return "还没有记录"
+	}
+	var up, down uint64
+	for _, d := range days {
+		up += d.Up
+		down += d.Down
+	}
+	return fmt.Sprintf("自 %s 起共 %d 天　上传 %s　下载 %s　合计 %s",
+		days[0].Date, len(days), format.Amount(up), format.Amount(down), format.Amount(up+down))
+}
+
 // buildHistoryView 按 Miuix 风格绘制历史流量页面：顶部分段切换器与统计卡片，下方为表格卡片。
 func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
 	applyMiuixTheme()
+	rows := ui.NewMemoFunc(func() []history.Row {
+		p := st.period.Get()
+		if p < 0 || p >= len(history.Periods) {
+			p = 0
+		}
+		return history.Group(st.days.Get(), history.Periods[p], st.weekStartsSunday.Get())
+	}, slices.Equal)
 	most := ui.NewMemo(func() uint64 {
 		var m uint64
-		for _, r := range st.rows.Get() {
+		for _, r := range rows.Get() {
 			m = max(m, r.Total())
 		}
 		return m
+	})
+	summary := ui.NewMemo(func() string {
+		return historySummary(st.days.Get())
 	})
 	ui.Column().Style(miuixPageStyle).Children(func() {
 		ui.Row().Style(historyToolbarStyle).Children(func() {
@@ -92,10 +116,10 @@ func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
 			ui.Spacer()
 		})
 		ui.Row().Style(historySummaryCardStyle).Children(func() {
-			ui.Text(st.summary).Style(historySummaryTextStyle)
+			ui.Text(summary).Style(historySummaryTextStyle)
 		})
 		ui.Column().Style(historyTableCardStyle).Children(func() {
-			ui.Table(st.rows, func(r history.Row) string { return r.Label }, historyColumns, func(r history.Row, col int) {
+			ui.Table(rows, func(r history.Row) string { return r.Label }, historyColumns, func(r history.Row, col int) {
 				switch col {
 				case 0:
 					ui.Text(r.Label).Style(historyCellPrimaryStyle)
@@ -123,7 +147,7 @@ func drawHistoryBar(r history.Row, most *ui.Memo[uint64]) {
 			}
 		}
 		l := pt.ShapeText(label, historyBarTextStyle, 0)
-		pt.Text(l, rect.X+6, rect.Y+(rect.H-l.Height)/2, miuixInk)
+		pt.Text(l, rect.X+6, rect.Y+(rect.H-l.Height)/2, pt.Theme().Text)
 	})
 	ui.Effect(func() {
 		most.Get()

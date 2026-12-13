@@ -33,7 +33,7 @@ const (
 	// 在此字体下 TrafficMonitor 两行共占 32 DIP。
 	rowHeight = 16
 	// canvasStep 是画布宽度（单位为 DIP）向上取整的步长：画布略宽于状态条，
-	// 仅在状态条超出或明显缩小时才调整画布尺寸。
+	// 仅在状态条宽度超出当前画布时按步长扩展。
 	canvasStep = 64
 )
 
@@ -48,18 +48,13 @@ type sampleKey struct {
 	label, sample string
 }
 
-// Painter 负责绘制状态条，在主线程复用同一个 mygo 渲染器渲染每一帧，
-// 避免状态条每秒重绘时反复创建和回收画布与文本系统。仅限主线程单协程使用。
+// Painter 负责绘制状态条，通过 ui.Render 复用全局文本系统并在实例上缓存画布步长、
+// 行高、样本列宽与上一帧图像以跳过空闲重绘。仅限主线程单协程使用。
 type Painter struct {
-	tester *ui.Tester
-	canvas ui.Element
-	cells  []Cell
-	look   Look
 	// width 为绘制时测得的状态条宽度（单位为 DIP）。
 	width float32
-	// 渲染器画布的 DIP 尺寸与缩放比例。
-	canvasW, canvasH int
-	scale            float32
+	// canvasW 为传给 ui.Render 的画布宽度（单位为 DIP），随内容超出按 canvasStep 递增。
+	canvasW int
 	// lineH 与 sampleW 缓存常量行高与样本列宽，减少每秒热路径文本塑形次数。
 	lineH   float32
 	sampleW map[sampleKey]float32
@@ -69,56 +64,33 @@ type Painter struct {
 	lastImage Image
 }
 
-// Draw 按 look 样式绘制 cells。通常渲染一帧；若画布宽度需要调整，则会再渲染一帧。
+// Draw 按 look 样式绘制 cells。通常渲染一帧；若内容超出当前画布宽度，则扩容后再渲染一帧。
 func (p *Painter) Draw(cells []Cell, look Look) Image {
-	if p.tester != nil && look == p.lastLook && slices.Equal(cells, p.lastCells) {
+	if p.canvasW > 0 && look == p.lastLook && slices.Equal(cells, p.lastCells) {
 		return p.lastImage
 	}
-	p.cells, p.look = cells, look
 	h := int(math.Ceil(float64(float32(look.Height) / look.Scale)))
-	if p.tester == nil {
-		p.canvasW, p.canvasH, p.scale = 4*canvasStep, h, 1
-		p.tester = ui.NewTester(p.view, float32(p.canvasW), float32(h))
-		if look.Scale == 1 {
-			goto fitCanvas
-		}
+	if p.canvasW == 0 {
+		p.canvasW = 4 * canvasStep
 	}
-	// Repaint 标记画布重绘以读取最新 cells 与深浅模式；
-	// SetScale、Resize 与 Frame 每次调用都会推进一帧渲染。
-	p.canvas.Repaint()
-	{
-		rendered := false
-		if look.Scale != p.scale {
-			p.scale = look.Scale
-			p.tester.SetScale(look.Scale)
-			rendered = true
-		}
-		if h != p.canvasH {
-			p.canvasH = h
-			p.tester.Resize(float32(p.canvasW), float32(h))
-			rendered = true
-		}
-		if !rendered {
-			p.tester.Frame()
-		}
-	}
-fitCanvas:
-	if fit := (int(p.width)/canvasStep + 1) * canvasStep; fit != p.canvasW {
-		p.canvasW = fit
-		p.tester.Resize(float32(fit), float32(h))
+	view := func() { p.view(cells, look.Dark) }
+	rgba := ui.Render(view, p.canvasW, h, look.Scale)
+	if p.width > float32(p.canvasW) {
+		p.canvasW = (int(p.width)/canvasStep + 1) * canvasStep
+		rgba = ui.Render(view, p.canvasW, h, look.Scale)
 	}
 	w := int(math.Ceil(float64(p.width * look.Scale)))
-	img := toBGRA(p.tester.Image(), w, look.Height)
+	img := toBGRA(rgba, w, look.Height)
 	p.lastCells = slices.Clone(cells)
 	p.lastLook = look
 	p.lastImage = img
 	return img
 }
 
-func (p *Painter) view() {
+func (p *Painter) view(cells []Cell, dark bool) {
 	ui.Current().Root().Style(s.Background(s.Transparent))
-	p.canvas = ui.Column().Style(stripBgStyle).Draw(func(pt *ui.Painter, r ui.Rect) {
-		p.width = p.paint(pt, r, p.cells, p.look.Dark)
+	ui.Column().Style(stripBgStyle).Draw(func(pt *ui.Painter, r ui.Rect) {
+		p.width = p.paint(pt, r, cells, dark)
 	})
 }
 

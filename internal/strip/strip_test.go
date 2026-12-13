@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // values 取自维护者真实任务栏上的显示数据。
@@ -98,14 +101,57 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	}
 	writePreview(t, "strip-dark.png", shown, color.RGBA{0x1c, 0x1c, 0x1c, 255})
 	look.Dark = false
-	writePreview(t, "strip-light.png", p.Draw(cells, look), color.RGBA{0xee, 0xee, 0xee, 255})
-	if u := p.tester.Untracked(); len(u) > 0 {
+	light := p.Draw(cells, look)
+	writePreview(t, "strip-light.png", light, color.RGBA{0xee, 0xee, 0xee, 255})
+	cached := p.Draw(slices.Clone(cells), look)
+	if len(cached.Pix) == 0 || &cached.Pix[0] != &light.Pix[0] {
+		t.Fatal("idle frame cache did not reuse lastImage")
+	}
+}
+
+func TestDrawGrowsCanvasWhenWidthExceedsInitial(t *testing.T) {
+	var p Painter
+	look := Look{Scale: 1.5, Height: 72, Dark: true}
+	cells := with(Cells(Default, values(), memTotal), func(c Cell) string {
+		return strings.Repeat(c.Sample, 3)
+	})
+	img := p.Draw(cells, look)
+	if p.canvasW <= 4*canvasStep {
+		t.Fatalf("expected canvasW to grow past %d, got %d", 4*canvasStep, p.canvasW)
+	}
+	// 验证超出初始 4*canvasStep 画布宽度的右侧区域确实有像素被绘制（未被裁剪）。
+	startX := int(float32(4*canvasStep) * look.Scale)
+	if img.W <= startX {
+		t.Fatalf("expected image wider than %d px, got %d", startX, img.W)
+	}
+	inkedRight := 0
+	for y := 0; y < img.H; y++ {
+		for x := startX; x < img.W; x++ {
+			if a := img.Pix[(y*img.W+x)*4+3]; a > 1 {
+				inkedRight++
+			}
+		}
+	}
+	if inkedRight == 0 {
+		t.Fatalf("expected inked pixels past x=%d after canvas growth", startX)
+	}
+}
+
+func TestStripViewCleanGraph(t *testing.T) {
+	var p Painter
+	cells := Cells(Default, values(), memTotal)
+	tt := ui.NewTester(func() { p.view(cells, true) }, 4*canvasStep, 48)
+	t.Cleanup(tt.Close)
+	if p.width <= 0 {
+		t.Fatalf("expected positive strip width, got %v", p.width)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}
-	if se := p.tester.StaticEffects(); len(se) > 0 {
+	if se := tt.StaticEffects(); len(se) > 0 {
 		t.Fatalf("static effects: %v", se)
 	}
-	if ow := p.tester.OwnedWrites(); len(ow) > 0 {
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Fatalf("owned writes: %v", ow)
 	}
 }

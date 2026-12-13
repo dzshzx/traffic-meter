@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/traffic-meter/internal/history"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,26 +59,61 @@ func TestMiuixViewsAndPreviews(t *testing.T) {
 		}
 	}
 
-	histRows := []history.Row{
-		{Label: "2026-12-03", Up: 3 << 30, Down: 9 << 30},
-		{Label: "2026-12-02", Up: 2 << 30, Down: 16 << 30},
-		{Label: "2026-12-01", Up: 1 << 30, Down: 7 << 30},
-		{Label: "2026-11-30", Up: 4 << 30, Down: 11 << 30},
+	histDays := []history.Day{
+		{Date: history.Date{Year: 2026, Month: 11, Day: 30}, Up: 4 << 30, Down: 11 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 1}, Up: 1 << 30, Down: 7 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 2}, Up: 2 << 30, Down: 16 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 3}, Up: 3 << 30, Down: 9 << 30},
 	}
 	for _, dark := range []bool{false, true} {
-		st := newHistoryViewState(0)
-		st.summary.Set("自 2026-11-01 起共 33 天　上传 42.60 GB　下载 198.40 GB　合计 241.00 GB")
-		st.rows.Set(histRows)
+		st := newHistoryViewState(histDays, 0, true)
 		tt := ui.NewTesterWith(func() { buildHistoryView(st, nil) },
 			640, 560, ui.TesterOptions{Dark: dark})
 		tt.SetScale(1.75)
 		tt.Frame()
-		if !tt.HasText("2026-12-03") {
+		if !tt.HasText("2026/12/03 (星期四)") {
 			t.Fatal("history: missing row")
+		}
+		if !tt.HasText("自 2026-11-30 起共 4 天　上传 10.00 GB　下载 43.00 GB　合计 53.00 GB") {
+			t.Fatalf("history: unexpected summary, got %q", tt.Texts())
 		}
 		savePreview(t, "history", dark, tt)
 		assertCleanGraph(t, tt)
 		tt.Close()
+	}
+}
+
+func TestMiuixThemePaletteSlots(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		theme *ui.Theme
+		p     miuixPalette
+		selA  float32
+		focus s.Color
+	}{
+		{"light", miuixLightTheme, miuixLight, 0.25, miuixLight.accent.Alpha(0.55)},
+		{"dark", miuixDarkTheme, miuixDark, 0.4, miuixDark.accent.Mix(miuixWhite, 0.2).Alpha(0.6)},
+	} {
+		th := tc.theme
+		if th.Background != tc.p.surface || th.Surface != tc.p.card ||
+			th.SurfaceHover != tc.p.button || th.SurfacePressed != tc.p.divider ||
+			th.Border != tc.p.divider || th.Text != tc.p.ink ||
+			th.TextMuted != tc.p.inkMuted || th.Accent != tc.p.accent ||
+			th.AccentHover != tc.p.accent.Mix(miuixWhite, 0.08) ||
+			th.AccentPressed != tc.p.accent.Mix(miuixBlack, 0.14) ||
+			th.AccentText != miuixWhite || th.Danger != tc.p.danger ||
+			th.Radius != miuixButtonRadius || !th.DisableAutoDimming {
+			t.Fatalf("%s theme mismatch: %+v", tc.name, th)
+		}
+		if got, want := th.Selection, tc.p.accent.Alpha(tc.selA); got != want {
+			t.Fatalf("%s Selection = %+v, want %+v", tc.name, got, want)
+		}
+		if th.Focus != tc.focus {
+			t.Fatalf("%s Focus = %+v, want %+v", tc.name, th.Focus, tc.focus)
+		}
+		if got, want := th.Resolve(s.Palette.Text), tc.p.ink; got != want {
+			t.Fatalf("%s Resolve(Palette.Text) = %+v, want %+v", tc.name, got, want)
+		}
 	}
 }
 
@@ -172,43 +208,59 @@ func TestUpdateViewReactiveSignals(t *testing.T) {
 }
 
 func TestHistoryViewReactiveSignals(t *testing.T) {
-	st := newHistoryViewState(0)
-	st.summary.Set("自 2026-12-01 起共 2 天　上传 1.00 GB　下载 2.00 GB　合计 3.00 GB")
-	st.rows.Set([]history.Row{
-		{Label: "2026-12-02", Up: 1 << 30, Down: 1 << 30},
-		{Label: "2026-12-01", Up: 0, Down: 1 << 30},
-	})
+	// 从空记录起步，验证空态文案以及后续填充、周期切换、周起始日切换与今日增量刷新。
+	st := newHistoryViewState(nil, 0, true)
 
 	var periods []int
 	tt := ui.NewTester(func() {
 		buildHistoryView(st, func(p int) {
 			periods = append(periods, p)
-			st.summary.Set("按周汇总")
-			st.rows.Set([]history.Row{
-				{Label: "2026/第 49 周", Up: 2 << 30, Down: 3 << 30},
-			})
 		})
 	}, 640, 560)
 	t.Cleanup(tt.Close)
 
+	if !tt.HasText("还没有记录") {
+		t.Fatalf("missing empty summary, got %q", tt.Texts())
+	}
+
+	// 写入跨越周日/周一边界的三天流量：2026-11-29 为星期日。
+	st.days.Set([]history.Day{
+		{Date: history.Date{Year: 2026, Month: 11, Day: 29}, Up: 1 << 30, Down: 1 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 1}, Up: 0, Down: 1 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 2}, Up: 1 << 30, Down: 1 << 30},
+	})
+	tt.Frame()
+	if !tt.HasText("自 2026-11-29 起共 3 天　上传 2.00 GB　下载 3.00 GB　合计 5.00 GB") || !tt.HasText("2026/12/02 (星期三)") {
+		t.Fatalf("missing populated daily view, got %q", tt.Texts())
+	}
+
+	// 切换为按周汇总：仅依赖 period 信号驱动 Memo 重算，无需外部回调回写 rows/summary。
 	if err := tt.Click("周"); err != nil {
 		t.Fatal(err)
 	}
 	if len(periods) != 1 || periods[0] != 1 {
 		t.Fatalf("unexpected period changes: %v", periods)
 	}
-	if !tt.HasText("按周汇总") || !tt.HasText("2026/第 49 周") || !tt.HasText("5.00 GB") {
-		t.Fatalf("missing updated weekly rows, got %q", tt.Texts())
+	if !tt.HasText("2026/第 49 周") || !tt.HasText("5.00 GB") {
+		t.Fatalf("missing weekly rows, got %q", tt.Texts())
 	}
 
-	// 模拟后台每秒刷新今日流量与最大值
-	st.summary.Set("按周汇总（已更新）")
-	st.rows.Set([]history.Row{
-		{Label: "2026/第 49 周", Up: 3 << 30, Down: 5 << 30},
+	// 切换每周第一天为周一：2026-11-29（星期日）归入第 48 周，第 49 周剩下 3.00 GB。
+	st.weekStartsSunday.Set(false)
+	tt.Frame()
+	if !tt.HasText("2026/第 48 周") || !tt.HasText("2026/第 49 周") || !tt.HasText("3.00 GB") {
+		t.Fatalf("weekStartsSunday toggle not reflected, got %q", tt.Texts())
+	}
+
+	// 模拟后台每秒刷新今日流量（2026-12-02 增至 上传 3 GiB / 下载 4 GiB）：同步更新汇总与当前周合计。
+	st.days.Set([]history.Day{
+		{Date: history.Date{Year: 2026, Month: 11, Day: 29}, Up: 1 << 30, Down: 1 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 1}, Up: 0, Down: 1 << 30},
+		{Date: history.Date{Year: 2026, Month: 12, Day: 2}, Up: 3 << 30, Down: 4 << 30},
 	})
 	tt.Frame()
-	if !tt.HasText("按周汇总（已更新）") || !tt.HasText("8.00 GB") {
-		t.Fatalf("missing refreshed row, got %q", tt.Texts())
+	if !tt.HasText("自 2026-11-29 起共 3 天　上传 4.00 GB　下载 6.00 GB　合计 10.00 GB") || !tt.HasText("8.00 GB") {
+		t.Fatalf("missing refreshed row/summary, got %q", tt.Texts())
 	}
 
 	tt.SetDark(true)

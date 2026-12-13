@@ -62,27 +62,19 @@ var (
 		danger:     argb(0xFFF12522),
 	}
 
-	miuixSurface    = s.LightDark(miuixLight.surface, miuixDark.surface)
-	miuixCard       = s.LightDark(miuixLight.card, miuixDark.card)
-	miuixInk        = s.LightDark(miuixLight.ink, miuixDark.ink)
-	miuixInkBody    = s.LightDark(miuixLight.inkBody, miuixDark.inkBody)
-	miuixInkMuted   = s.LightDark(miuixLight.inkMuted, miuixDark.inkMuted)
-	miuixInkSubtle  = s.LightDark(miuixLight.inkSubtle, miuixDark.inkSubtle)
-	miuixAccent     = s.LightDark(miuixLight.accent, miuixDark.accent)
-	miuixAccentText = s.LightDark(miuixLight.accentText, miuixDark.accentText)
-	miuixAccentSoft = s.LightDark(miuixLight.accentSoft, miuixDark.accentSoft)
-	miuixButton     = s.LightDark(miuixLight.button, miuixDark.button)
-	miuixTrack      = s.LightDark(miuixLight.track, miuixDark.track)
-	miuixIndicator  = s.LightDark(miuixLight.indicator, miuixDark.indicator)
-	miuixDanger     = s.LightDark(miuixLight.danger, miuixDark.danger)
-	miuixWhite      = argb(0xFFFFFFFF)
-
-	miuixAccentHover     = miuixAccent.Mix(miuixWhite, 0.08)
-	miuixAccentPressed   = miuixAccent.Mix(miuixLight.ink, 0.14)
-	miuixButtonHover     = miuixButton.Mix(miuixInk, 0.05)
-	miuixButtonPressed   = miuixButton.Mix(miuixInk, 0.1)
+	miuixInkBody         = s.LightDark(miuixLight.inkBody, miuixDark.inkBody)
+	miuixInkSubtle       = s.LightDark(miuixLight.inkSubtle, miuixDark.inkSubtle)
+	miuixAccentText      = s.LightDark(miuixLight.accentText, miuixDark.accentText)
+	miuixAccentSoft      = s.LightDark(miuixLight.accentSoft, miuixDark.accentSoft)
+	miuixButton          = s.LightDark(miuixLight.button, miuixDark.button)
+	miuixButtonHover     = s.LightDark(miuixLight.button.Mix(miuixLight.ink, 0.05), miuixDark.button.Mix(miuixDark.ink, 0.05))
+	miuixButtonPressed   = s.LightDark(miuixLight.button.Mix(miuixLight.ink, 0.1), miuixDark.button.Mix(miuixDark.ink, 0.1))
 	miuixButtonDisabled  = miuixButton.Alpha(float32(140) / 255)
+	miuixTrack           = s.LightDark(miuixLight.track, miuixDark.track)
+	miuixIndicator       = s.LightDark(miuixLight.indicator, miuixDark.indicator)
 	miuixIndicatorShadow = s.LightDark(argb(0x18000000), s.Transparent)
+	miuixWhite           = argb(0xFFFFFFFF)
+	miuixBlack           = argb(0xFF000000)
 
 	miuixLightTheme = newMiuixTheme(ui.LightTheme(), miuixLight)
 	miuixDarkTheme  = newMiuixTheme(ui.DarkTheme(), miuixDark)
@@ -90,13 +82,13 @@ var (
 	miuixPageStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Background(miuixSurface),
+		s.Background(s.Palette.Background),
 		s.Padding(16),
 		s.Gap(12),
 	)
 	miuixCardStyle = s.Of(
 		s.Radius(miuixCardRadius),
-		s.Background(miuixCard),
+		s.Background(s.Palette.Surface),
 	)
 	miuixSecondaryButtonStyle = s.Of(
 		s.Height(38),
@@ -105,7 +97,7 @@ var (
 		s.Justify(s.Center),
 		s.Align(s.Center),
 		s.Background(miuixButton),
-		s.TextColor(miuixInk),
+		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(miuixButtonHover)),
 		s.Pressed(s.Background(miuixButtonPressed)),
 		s.Disabled(s.Background(miuixButtonDisabled), s.TextColor(miuixInkSubtle)),
@@ -125,12 +117,12 @@ var (
 	miuixSegmentedItemStyle = s.Of(
 		s.Padding(5, 14),
 		s.Radius(9),
-		s.TextColor(miuixInkMuted),
-		s.Hover(s.TextColor(miuixInk)),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.TextColor(s.Palette.Text)),
 		s.Checked(
 			s.Background(miuixIndicator),
 			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: miuixIndicatorShadow}),
-			s.TextColor(miuixInk),
+			s.TextColor(s.Palette.Text),
 		),
 	)
 )
@@ -150,6 +142,8 @@ func newMiuixTheme(base *ui.Theme, p miuixPalette) *ui.Theme {
 	t.Text = p.ink
 	t.TextMuted = p.inkMuted
 	t.Accent = p.accent
+	t.AccentHover = p.accent.Mix(miuixWhite, 0.08)
+	t.AccentPressed = p.accent.Mix(miuixBlack, 0.14)
 	t.AccentText = miuixWhite
 	t.Danger = p.danger
 	t.Radius = miuixButtonRadius

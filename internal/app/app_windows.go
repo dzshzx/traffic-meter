@@ -272,6 +272,12 @@ func (a *app) importFrom(path, why string) (history.MergeResult, error) {
 	return r, nil
 }
 
+func (a *app) saveSettings() {
+	if err := settings.Save(a.paths.Settings, a.settings); err != nil {
+		a.log.add("保存设置失败：" + err.Error())
+	}
+}
+
 func (a *app) setSettings(s settings.Settings) {
 	a.settings = s
 	a.connMu.Lock()
@@ -280,11 +286,18 @@ func (a *app) setSettings(s settings.Settings) {
 	a.skippedMu.Lock()
 	a.skippedVersion = s.SkippedVersion
 	a.skippedMu.Unlock()
-	if err := settings.Save(a.paths.Settings, s); err != nil {
-		a.log.add("保存设置失败：" + err.Error())
-	}
+	a.saveSettings()
 	look, ok := strip.Taskbar()
 	a.present(a.last, look, ok)
+}
+
+// setHistoryPeriod 仅保存历史窗口的汇总周期设置，不触发状态条重绘与历史窗口回环刷新。
+func (a *app) setHistoryPeriod(p history.Period) {
+	if a.settings.Period == p || !p.Valid() {
+		return
+	}
+	a.settings.Period = p
+	a.saveSettings()
 }
 
 func (a *app) getSkippedVersion() string {

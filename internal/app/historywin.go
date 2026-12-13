@@ -3,10 +3,8 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 
-	"github.com/dzshzx/traffic-meter/internal/format"
 	"github.com/dzshzx/traffic-meter/internal/history"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -22,10 +20,13 @@ type historyWindow struct {
 
 func newHistoryWindow(a *app) *historyWindow {
 	h := &historyWindow{
-		a:     a,
-		state: newHistoryViewState(slices.Index(history.Periods, a.settings.Period)),
+		a: a,
+		state: newHistoryViewState(
+			a.store.Days(),
+			slices.Index(history.Periods, a.settings.Period),
+			a.settings.WeekStartsSunday,
+		),
 	}
-	h.recompute()
 	h.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "历史流量 - Traffic Meter",
 		Content:        ui.View(h.view),
@@ -46,32 +47,24 @@ func (h *historyWindow) show() {
 	h.win.Focus()
 }
 
-// refresh 取含今日在内的最新流量刷新列表。仅限主线程调用。
+// refresh 在历史数据或周起始日变化时同步快照信号；未变化时直接跳过，避免空闲秒派发空帧请求。仅限主线程调用。
 func (h *historyWindow) refresh() {
-	h.win.Update(h.recompute)
-}
-
-func (h *historyWindow) recompute() {
 	days := h.a.store.Days()
-	rows := history.Group(days, history.Periods[h.state.period.Peek()], h.a.settings.WeekStartsSunday)
-	summary := "还没有记录"
-	if len(days) > 0 {
-		var up, down uint64
-		for _, d := range days {
-			up += d.Up
-			down += d.Down
-		}
-		summary = fmt.Sprintf("自 %s 起共 %d 天　上传 %s　下载 %s　合计 %s",
-			days[0].Date, len(days), format.Amount(up), format.Amount(down), format.Amount(up+down))
+	weekStartsSunday := h.a.settings.WeekStartsSunday
+	if slices.Equal(days, h.state.days.Peek()) && weekStartsSunday == h.state.weekStartsSunday.Peek() {
+		return
 	}
-	h.state.rows.Set(rows)
-	h.state.summary.Set(summary)
+	h.win.Update(func() {
+		h.state.days.Set(days)
+		h.state.weekStartsSunday.Set(weekStartsSunday)
+	})
 }
 
 func (h *historyWindow) view() {
 	buildHistoryView(h.state, func(period int) {
-		s := h.a.settings
-		s.Period = history.Periods[period]
-		h.a.setSettings(s)
+		if period < 0 || period >= len(history.Periods) {
+			return
+		}
+		h.a.setHistoryPeriod(history.Periods[period])
 	})
 }

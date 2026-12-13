@@ -59,7 +59,7 @@ var (
 	updateTitleTextStyle = s.Of(
 		s.FontSize(17),
 		s.FontWeight(s.Semibold),
-		s.TextColor(miuixInk),
+		s.TextColor(s.Palette.Text),
 		s.SingleLine(true),
 	)
 	updateBadgeStyle = s.Of(
@@ -76,7 +76,7 @@ var (
 	)
 	updateMutedTextStyle = s.Of(
 		s.FontSize(12),
-		s.TextColor(miuixInkMuted),
+		s.TextColor(s.Palette.TextMuted),
 		s.FontFeatures("tnum"),
 		s.SingleLine(true),
 	)
@@ -89,7 +89,7 @@ var (
 	updateSectionTitleStyle = s.Of(
 		s.FontSize(12),
 		s.FontWeight(s.Medium),
-		s.TextColor(miuixInkMuted),
+		s.TextColor(s.Palette.TextMuted),
 		s.SingleLine(true),
 	)
 	updateNotesTextStyle = s.Of(
@@ -100,7 +100,7 @@ var (
 	updateErrorTextStyle = s.Of(
 		s.FontSize(12),
 		s.LineHeight(1.45),
-		s.TextColor(miuixDanger),
+		s.TextColor(s.Palette.Danger),
 	)
 	updateFooterStyle = s.Of(
 		s.Height(38),
@@ -191,14 +191,14 @@ func buildUpdatePrimaryButton(state *ui.Signal[updateViewState], busy *ui.Memo[b
 		Style(updatePrimaryBtnStyle)
 	btn.Draw(func(pt *ui.Painter, r ui.Rect) {
 		m := state.Peek()
-		bg := miuixAccent
+		bg := s.Palette.Accent
 		switch {
 		case m.busy():
 			bg = miuixAccentSoft
 		case pt.Pressed():
-			bg = miuixAccentPressed
+			bg = s.Palette.AccentPressed
 		case pt.Hovered():
-			bg = miuixAccentHover
+			bg = s.Palette.AccentHover
 		}
 		pt.Fill(r, bg, miuixButtonRadius)
 		if m.Phase == updatePhaseDownloading && m.Progress > 0 {
@@ -206,9 +206,9 @@ func buildUpdatePrimaryButton(state *ui.Signal[updateViewState], busy *ui.Memo[b
 			if w < miuixButtonRadius*2 {
 				w = min(r.W, miuixButtonRadius*2)
 			}
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, miuixAccent, miuixButtonRadius)
+			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, s.Palette.Accent, miuixButtonRadius)
 		} else if m.Phase == updatePhaseVerifying || m.Phase == updatePhaseInstalling {
-			pt.Fill(r, miuixAccent, miuixButtonRadius)
+			pt.Fill(r, s.Palette.Accent, miuixButtonRadius)
 		}
 	})
 	ui.Effect(func() {
@@ -223,7 +223,7 @@ func buildUpdatePrimaryButton(state *ui.Signal[updateViewState], busy *ui.Memo[b
 				if m.Phase == updatePhaseDownloading && m.Progress < 0.5 {
 					return miuixAccentText
 				}
-				return miuixWhite
+				return s.Palette.AccentText
 			}),
 		)
 	})
