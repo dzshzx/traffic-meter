@@ -1,20 +1,19 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.1",
-  "tag": "v0.1.1",
-  "publishedAt": "2026-12-03T02:58:52Z",
-  "changelog": "source_commit: cc90f85375087b599c42c31be6f41a27ef8dc7ab\n\n**Full Changelog**: https://github.com/dzshzx/traffic-meter/compare/v0.1.0...v0.1.1",
-  "releaseUrl": "https://github.com/dzshzx/traffic-meter/releases/tag/v0.1.1",
+  "version": "0.1.2",
+  "tag": "v0.1.2",
+  "publishedAt": "2026-12-13T07:48:22Z",
+  "changelog": "source_commit: e96a5450927227c25c038ff15ea79fc68cd1e955\n\n**Full Changelog**: https://github.com/dzshzx/traffic-meter/compare/v0.1.1...v0.1.2",
+  "releaseUrl": "https://github.com/dzshzx/traffic-meter/releases/tag/v0.1.2",
   "assets": {
     "portable": {
-      "name": "TrafficMeter-v0.1.1-windows.exe",
-      "size": 14246400,
-      "sha256": "13dc91f4359e2bdb5f4c45d702b58ca469e1b0a3085bef8995e1ff57b8f98bc7",
+      "name": "TrafficMeter-v0.1.2-windows.exe",
+      "size": 14539776,
+      "sha256": "4130d71ab57d8c7a87329a0a6e58773ce6208bcb9f77e9cb99fd00614c01683a",
       "urls": [
-        "https://gh.ddlc.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
-        "https://gh-proxy.com/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
-        "https://ghfast.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe",
-        "https://github.com/dzshzx/traffic-meter/releases/download/v0.1.1/TrafficMeter-v0.1.1-windows.exe"
+        "https://gh-proxy.com/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.2/TrafficMeter-v0.1.2-windows.exe",
+        "https://ghfast.top/https://github.com/dzshzx/traffic-meter/releases/download/v0.1.2/TrafficMeter-v0.1.2-windows.exe",
+        "https://github.com/dzshzx/traffic-meter/releases/download/v0.1.2/TrafficMeter-v0.1.2-windows.exe"
       ]
     }
   }
