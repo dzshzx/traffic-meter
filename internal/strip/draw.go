@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,10 @@ var (
 	stripBgStyle  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent))
 )
 
+type sampleKey struct {
+	label, sample string
+}
+
 // Painter 负责绘制状态条，在主线程复用同一个 mygo 渲染器渲染每一帧，
 // 避免状态条每秒重绘时反复创建和回收画布与文本系统。仅限主线程单协程使用。
 type Painter struct {
@@ -55,58 +60,84 @@ type Painter struct {
 	// 渲染器画布的 DIP 尺寸与缩放比例。
 	canvasW, canvasH int
 	scale            float32
+	// lineH 与 sampleW 缓存常量行高与样本列宽，减少每秒热路径文本塑形次数。
+	lineH   float32
+	sampleW map[sampleKey]float32
+	// 上一帧输入与渲染结果：内容与样式未变化时直接复用，跳过光栅化与像素转码。
+	lastCells []Cell
+	lastLook  Look
+	lastImage Image
 }
 
 // Draw 按 look 样式绘制 cells。通常渲染一帧；若画布宽度需要调整，则会再渲染一帧。
 func (p *Painter) Draw(cells []Cell, look Look) Image {
+	if p.tester != nil && look == p.lastLook && slices.Equal(cells, p.lastCells) {
+		return p.lastImage
+	}
 	p.cells, p.look = cells, look
 	h := int(math.Ceil(float64(float32(look.Height) / look.Scale)))
 	if p.tester == nil {
-		p.canvasW, p.canvasH = 4*canvasStep, h
+		p.canvasW, p.canvasH, p.scale = 4*canvasStep, h, 1
 		p.tester = ui.NewTester(p.view, float32(p.canvasW), float32(h))
+		if look.Scale == 1 {
+			goto fitCanvas
+		}
 	}
 	// Repaint 标记画布重绘以读取最新 cells 与深浅模式；
 	// SetScale、Resize 与 Frame 每次调用都会推进一帧渲染。
 	p.canvas.Repaint()
-	rendered := false
-	if look.Scale != p.scale {
-		p.scale = look.Scale
-		p.tester.SetScale(look.Scale)
-		rendered = true
+	{
+		rendered := false
+		if look.Scale != p.scale {
+			p.scale = look.Scale
+			p.tester.SetScale(look.Scale)
+			rendered = true
+		}
+		if h != p.canvasH {
+			p.canvasH = h
+			p.tester.Resize(float32(p.canvasW), float32(h))
+			rendered = true
+		}
+		if !rendered {
+			p.tester.Frame()
+		}
 	}
-	if h != p.canvasH {
-		p.canvasH = h
-		p.tester.Resize(float32(p.canvasW), float32(h))
-		rendered = true
-	}
-	if !rendered {
-		p.tester.Frame()
-	}
+fitCanvas:
 	if fit := (int(p.width)/canvasStep + 1) * canvasStep; fit != p.canvasW {
 		p.canvasW = fit
-		p.canvas.Repaint()
 		p.tester.Resize(float32(fit), float32(h))
 	}
 	w := int(math.Ceil(float64(p.width * look.Scale)))
-	return toBGRA(p.tester.Image(), w, look.Height)
+	img := toBGRA(p.tester.Image(), w, look.Height)
+	p.lastCells = slices.Clone(cells)
+	p.lastLook = look
+	p.lastImage = img
+	return img
 }
 
 func (p *Painter) view() {
 	ui.Current().Root().Style(s.Background(s.Transparent))
 	p.canvas = ui.Column().Style(stripBgStyle).Draw(func(pt *ui.Painter, r ui.Rect) {
-		p.width = paint(pt, r, p.cells, p.look.Dark)
+		p.width = p.paint(pt, r, p.cells, p.look.Dark)
 	})
 }
 
 // paint 按每列两项布局各个单元格（标签紧接数值），每列宽度取该列单元格按样本值
 // （或实际值，若实际值更宽）测得的最大宽度，确保数值变化时各列位置稳定，并返回总宽度。
-func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
+func (p *Painter) paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	ink := black
 	if dark {
 		ink = white
 	}
-	lineH := pt.ShapeText("8", stripTextAttr, 0).Height
-	top := r.Y + (r.H-2*rowHeight)/2 + (rowHeight-lineH)/2
+	if p.lineH == 0 {
+		p.lineH = pt.ShapeText("8", stripTextAttr, 0).Height
+	}
+	if p.sampleW == nil {
+		p.sampleW = make(map[sampleKey]float32, len(cells))
+	} else if len(p.sampleW) > 64 {
+		clear(p.sampleW)
+	}
+	top := r.Y + (r.H-2*rowHeight)/2 + (rowHeight-p.lineH)/2
 	x := r.X + space
 	for col := 0; col*2 < len(cells); col++ {
 		colW := float32(0)
@@ -116,8 +147,13 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 			y := top + float32(row)*rowHeight
 			vl := pt.ShapeText(c.Label+c.Value, stripTextAttr, 0)
 			pt.Text(vl, x, y, ink)
-			sl := pt.ShapeText(c.Label+c.Sample, stripTextAttr, 0)
-			colW = max(colW, vl.Width, sl.Width)
+			key := sampleKey{c.Label, c.Sample}
+			sw, ok := p.sampleW[key]
+			if !ok {
+				sw = pt.ShapeText(c.Label+c.Sample, stripTextAttr, 0).Width
+				p.sampleW[key] = sw
+			}
+			colW = max(colW, vl.Width, sw)
 		}
 		x += colW + space
 	}

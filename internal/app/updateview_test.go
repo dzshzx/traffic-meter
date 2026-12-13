@@ -67,7 +67,6 @@ func TestMiuixViewsAndPreviews(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		st := newHistoryViewState(0)
 		st.summary.Set("自 2026-11-01 起共 33 天　上传 42.60 GB　下载 198.40 GB　合计 241.00 GB")
-		st.most.Set(18 << 30)
 		st.rows.Set(histRows)
 		tt := ui.NewTesterWith(func() { buildHistoryView(st, nil) },
 			640, 560, ui.TesterOptions{Dark: dark})
@@ -175,7 +174,6 @@ func TestUpdateViewReactiveSignals(t *testing.T) {
 func TestHistoryViewReactiveSignals(t *testing.T) {
 	st := newHistoryViewState(0)
 	st.summary.Set("自 2026-12-01 起共 2 天　上传 1.00 GB　下载 2.00 GB　合计 3.00 GB")
-	st.most.Set(2 << 30)
 	st.rows.Set([]history.Row{
 		{Label: "2026-12-02", Up: 1 << 30, Down: 1 << 30},
 		{Label: "2026-12-01", Up: 0, Down: 1 << 30},
@@ -186,7 +184,6 @@ func TestHistoryViewReactiveSignals(t *testing.T) {
 		buildHistoryView(st, func(p int) {
 			periods = append(periods, p)
 			st.summary.Set("按周汇总")
-			st.most.Set(5 << 30)
 			st.rows.Set([]history.Row{
 				{Label: "2026/第 49 周", Up: 2 << 30, Down: 3 << 30},
 			})
@@ -206,7 +203,6 @@ func TestHistoryViewReactiveSignals(t *testing.T) {
 
 	// 模拟后台每秒刷新今日流量与最大值
 	st.summary.Set("按周汇总（已更新）")
-	st.most.Set(8 << 30)
 	st.rows.Set([]history.Row{
 		{Label: "2026/第 49 周", Up: 3 << 30, Down: 5 << 30},
 	})

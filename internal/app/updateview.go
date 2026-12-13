@@ -47,19 +47,8 @@ const (
 )
 
 var (
-	miuixAccentHover   = miuixAccent.Mix(miuixWhite, 0.08)
-	miuixAccentPressed = miuixAccent.Mix(argb(0xFF000000), 0.14)
-
-	updatePageStyle = s.Of(
-		s.Width(s.Fill),
-		s.Height(s.Fill),
-		s.Background(miuixSurface),
-		s.Padding(16),
-		s.Gap(12),
-	)
 	updateInfoCardStyle = s.Of(
-		s.Radius(miuixCardRadius),
-		s.Background(miuixCard),
+		miuixCardStyle,
 		s.Padding(16, 18, 16, 18),
 		s.Gap(6),
 	)
@@ -93,8 +82,7 @@ var (
 	)
 	updateNotesCardStyle = s.Of(
 		s.Grow(1),
-		s.Radius(miuixCardRadius),
-		s.Background(miuixCard),
+		miuixCardStyle,
 		s.Padding(14, 18, 14, 18),
 		s.Gap(8),
 	)
@@ -137,7 +125,7 @@ var (
 func buildUpdateView(state *ui.Signal[updateViewState], actions updateActions) {
 	applyMiuixTheme()
 	busy := ui.NewMemo(func() bool { return state.Get().busy() })
-	ui.Column().Style(updatePageStyle).Children(func() {
+	ui.Column().Style(miuixPageStyle).Children(func() {
 		// Miuix 顶部版本信息卡片
 		ui.Column().Style(updateInfoCardStyle).Children(func() {
 			ui.Row().Style(updateHeaderRowStyle).Children(func() {
@@ -178,12 +166,12 @@ func buildUpdateView(state *ui.Signal[updateViewState], actions updateActions) {
 		// 底部固定操作栏：Miuix 灰底圆角次按钮 + 固定宽度蓝底圆角主按钮
 		ui.Row().Style(updateFooterStyle).Children(func() {
 			miuixSecondaryButton("跳过此版本", busy).Key("update-skip").OnClick(func() {
-				if !busy.Peek() && actions.OnSkip != nil {
+				if actions.OnSkip != nil {
 					actions.OnSkip()
 				}
 			})
 			miuixSecondaryButton("稍后", busy).Key("update-later").OnClick(func() {
-				if !busy.Peek() && actions.OnLater != nil {
+				if actions.OnLater != nil {
 					actions.OnLater()
 				}
 			})
@@ -198,7 +186,6 @@ func buildUpdatePrimaryButton(state *ui.Signal[updateViewState], busy *ui.Memo[b
 	btn := ui.ButtonBase().
 		Key("update-primary").
 		Disabled(busy).
-		DimDisabled(false).
 		FocusRing(false).
 		Label(label).
 		Style(updatePrimaryBtnStyle)
@@ -241,7 +228,7 @@ func buildUpdatePrimaryButton(state *ui.Signal[updateViewState], busy *ui.Memo[b
 		)
 	})
 	btn.OnClick(func() {
-		if !busy.Peek() && onStart != nil {
+		if onStart != nil {
 			onStart()
 		}
 	})

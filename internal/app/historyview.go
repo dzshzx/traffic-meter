@@ -19,7 +19,6 @@ var historyColumns = []ui.TableColumn{
 type historyViewState struct {
 	period  *ui.Signal[int]
 	rows    *ui.Signal[[]history.Row]
-	most    *ui.Signal[uint64]
 	summary *ui.Signal[string]
 }
 
@@ -27,26 +26,17 @@ func newHistoryViewState(period int) *historyViewState {
 	return &historyViewState{
 		period:  ui.NewSignal(period),
 		rows:    ui.NewSignalFunc([]history.Row(nil), slices.Equal),
-		most:    ui.NewSignal(uint64(0)),
 		summary: ui.NewSignal(""),
 	}
 }
 
 var (
-	historyPageStyle = s.Of(
-		s.Width(s.Fill),
-		s.Height(s.Fill),
-		s.Background(miuixSurface),
-		s.Padding(16),
-		s.Gap(12),
-	)
 	historyToolbarStyle = s.Of(
 		s.Align(s.Center),
 		s.Gap(12),
 	)
 	historySummaryCardStyle = s.Of(
-		s.Radius(miuixCardRadius),
-		s.Background(miuixCard),
+		miuixCardStyle,
 		s.Padding(12, 16, 12, 16),
 	)
 	historySummaryTextStyle = s.Of(
@@ -56,8 +46,7 @@ var (
 	)
 	historyTableCardStyle = s.Of(
 		s.Grow(1),
-		s.Radius(miuixCardRadius),
-		s.Background(miuixCard),
+		miuixCardStyle,
 		s.Padding(8, 12, 10, 12),
 	)
 	historyCellPrimaryStyle = s.Of(
@@ -85,7 +74,14 @@ var (
 // buildHistoryView 按 Miuix 风格绘制历史流量页面：顶部分段切换器与统计卡片，下方为表格卡片。
 func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
 	applyMiuixTheme()
-	ui.Column().Style(historyPageStyle).Children(func() {
+	most := ui.NewMemo(func() uint64 {
+		var m uint64
+		for _, r := range st.rows.Get() {
+			m = max(m, r.Total())
+		}
+		return m
+	})
+	ui.Column().Style(miuixPageStyle).Children(func() {
 		ui.Row().Style(historyToolbarStyle).Children(func() {
 			seg := miuixSegmented("汇总方式", st.period, historyPeriodNames...).Key("history-period")
 			if onPeriodChange != nil {
@@ -108,14 +104,14 @@ func buildHistoryView(st *historyViewState, onPeriodChange func(int)) {
 				case 2:
 					ui.Text(format.Amount(r.Down)).Style(historyCellNumericStyle)
 				case 3:
-					drawHistoryBar(r, st.most)
+					drawHistoryBar(r, most)
 				}
 			}).Style(s.Grow(1))
 		})
 	})
 }
 
-func drawHistoryBar(r history.Row, most *ui.Signal[uint64]) {
+func drawHistoryBar(r history.Row, most *ui.Memo[uint64]) {
 	total := r.Total()
 	label := format.Amount(total)
 	bar := ui.Row().Label(label).Style(historyBarStyle)

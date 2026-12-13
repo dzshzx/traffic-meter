@@ -54,10 +54,6 @@ func (h *historyWindow) refresh() {
 func (h *historyWindow) recompute() {
 	days := h.a.store.Days()
 	rows := history.Group(days, history.Periods[h.state.period.Peek()], h.a.settings.WeekStartsSunday)
-	var most uint64
-	for _, r := range rows {
-		most = max(most, r.Total())
-	}
 	summary := "还没有记录"
 	if len(days) > 0 {
 		var up, down uint64
@@ -69,7 +65,6 @@ func (h *historyWindow) recompute() {
 			days[0].Date, len(days), format.Amount(up), format.Amount(down), format.Amount(up+down))
 	}
 	h.state.rows.Set(rows)
-	h.state.most.Set(most)
 	h.state.summary.Set(summary)
 }
 
@@ -78,6 +73,5 @@ func (h *historyWindow) view() {
 		s := h.a.settings
 		s.Period = history.Periods[period]
 		h.a.setSettings(s)
-		h.recompute()
 	})
 }

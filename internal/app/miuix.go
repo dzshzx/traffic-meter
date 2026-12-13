@@ -10,7 +10,6 @@ import (
 type miuixPalette struct {
 	surface    s.Color // 页面底色（Miuix surface）
 	card       s.Color // 分组卡片底色（Miuix surfaceContainer）
-	inset      s.Color // 卡片内次级底色
 	ink        s.Color // 主文字（Miuix onSurface）
 	inkBody    s.Color // 正文文字（Miuix onSurfaceSecondary）
 	inkMuted   s.Color // 副标题与说明文字（Miuix onSurfaceVariantSummary）
@@ -33,7 +32,6 @@ var (
 	miuixLight = miuixPalette{
 		surface:    argb(0xFFF7F7F7),
 		card:       argb(0xFFFFFFFF),
-		inset:      argb(0xFFF2F2F2),
 		ink:        argb(0xFF000000),
 		inkBody:    argb(0xCC000000),
 		inkMuted:   argb(0x99000000),
@@ -50,7 +48,6 @@ var (
 	miuixDark = miuixPalette{
 		surface:    argb(0xFF000000),
 		card:       argb(0xFF242424),
-		inset:      argb(0xFF1A1A1A),
 		ink:        argb(0xFFF2F2F2),
 		inkBody:    argb(0xCCFFFFFF),
 		inkMuted:   argb(0x80FFFFFF),
@@ -80,6 +77,8 @@ var (
 	miuixDanger     = s.LightDark(miuixLight.danger, miuixDark.danger)
 	miuixWhite      = argb(0xFFFFFFFF)
 
+	miuixAccentHover     = miuixAccent.Mix(miuixWhite, 0.08)
+	miuixAccentPressed   = miuixAccent.Mix(miuixLight.ink, 0.14)
 	miuixButtonHover     = miuixButton.Mix(miuixInk, 0.05)
 	miuixButtonPressed   = miuixButton.Mix(miuixInk, 0.1)
 	miuixButtonDisabled  = miuixButton.Alpha(float32(140) / 255)
@@ -88,6 +87,17 @@ var (
 	miuixLightTheme = newMiuixTheme(ui.LightTheme(), miuixLight)
 	miuixDarkTheme  = newMiuixTheme(ui.DarkTheme(), miuixDark)
 
+	miuixPageStyle = s.Of(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(miuixSurface),
+		s.Padding(16),
+		s.Gap(12),
+	)
+	miuixCardStyle = s.Of(
+		s.Radius(miuixCardRadius),
+		s.Background(miuixCard),
+	)
 	miuixSecondaryButtonStyle = s.Of(
 		s.Height(38),
 		s.Padding(0, 16, 0, 16),
@@ -100,7 +110,7 @@ var (
 		s.Pressed(s.Background(miuixButtonPressed)),
 		s.Disabled(s.Background(miuixButtonDisabled), s.TextColor(miuixInkSubtle)),
 	)
-	miuixSecondaryButtonTextStyle = s.Of(
+	miuixControlTextStyle = s.Of(
 		s.FontSize(13),
 		s.FontWeight(s.Medium),
 		s.SingleLine(true),
@@ -123,11 +133,6 @@ var (
 			s.TextColor(miuixInk),
 		),
 	)
-	miuixSegmentedTextStyle = s.Of(
-		s.FontSize(13),
-		s.FontWeight(s.Medium),
-		s.SingleLine(true),
-	)
 )
 
 const (
@@ -148,6 +153,7 @@ func newMiuixTheme(base *ui.Theme, p miuixPalette) *ui.Theme {
 	t.AccentText = miuixWhite
 	t.Danger = p.danger
 	t.Radius = miuixButtonRadius
+	t.DisableAutoDimming = true
 	return &t
 }
 
@@ -161,12 +167,11 @@ func applyMiuixTheme() {
 func miuixSecondaryButton[D ui.BoolValue](label string, disabled D) ui.Element {
 	return ui.ButtonBase().
 		Disabled(disabled).
-		DimDisabled(false).
 		FocusRing(false).
 		Label(label).
 		Style(miuixSecondaryButtonStyle).
 		Children(func() {
-			ui.Text(label).Style(miuixSecondaryButtonTextStyle)
+			ui.Text(label).Style(miuixControlTextStyle)
 		})
 }
 
@@ -176,7 +181,7 @@ func miuixSegmented(label string, selected *ui.Signal[int], names ...string) ui.
 	parts.Group.Label(label).Style(miuixSegmentedTrackStyle).Children(func() {
 		for _, name := range names {
 			parts.Segment().Label(name).FocusRing(false).Style(miuixSegmentedItemStyle).Children(func() {
-				ui.Text(name).Style(miuixSegmentedTextStyle)
+				ui.Text(name).Style(miuixControlTextStyle)
 			})
 		}
 	})
