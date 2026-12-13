@@ -317,7 +317,7 @@ func (a *app) saveSkippedVersion(ver string) {
 	a.skippedMu.Unlock()
 	mygo.RunOnMain(func() {
 		s := a.settings
-		s.SkippedVersion = ver
+		s.SkippedVersion = a.getSkippedVersion()
 		a.setSettings(s)
 	})
 }
