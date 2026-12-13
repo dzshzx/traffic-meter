@@ -1,6 +1,7 @@
 package strip
 
 import (
+	"bytes"
 	"image/color"
 	"image/png"
 	"os"
@@ -72,6 +73,15 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 		t.Fatalf("two items %d wide, six %d", two.W, a.W)
 	}
 	shown := p.Draw(cells, look)
+	v2 := values()
+	v2[Up], v2[Down] = "99K/s", "88K/s"
+	updated := p.Draw(Cells(Default, v2, memTotal), look)
+	if updated.W != shown.W || updated.H != shown.H {
+		t.Fatalf("updated size %dx%d, want %dx%d", updated.W, updated.H, shown.W, shown.H)
+	}
+	if bytes.Equal(updated.Pix, shown.Pix) {
+		t.Fatal("consecutive Draw with changed cell values produced identical pixels")
+	}
 	inked, clear := 0, 0
 	for i := 3; i < len(shown.Pix); i += 4 {
 		switch shown.Pix[i] {
@@ -89,6 +99,15 @@ func TestDrawKeepsItsWidthWhileValuesFitTheirSamples(t *testing.T) {
 	writePreview(t, "strip-dark.png", shown, color.RGBA{0x1c, 0x1c, 0x1c, 255})
 	look.Dark = false
 	writePreview(t, "strip-light.png", p.Draw(cells, look), color.RGBA{0xee, 0xee, 0xee, 255})
+	if u := p.tester.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := p.tester.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := p.tester.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
 }
 
 // writePreview 在设置了 TRAFFICMETER_PREVIEW_DIR 时将绘制结果叠加任务栏底色 bg 保存为 PNG，供外观确认。

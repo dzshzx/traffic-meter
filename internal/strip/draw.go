@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,14 +37,17 @@ const (
 )
 
 var (
-	white = ui.RGB(255, 255, 255)
-	black = ui.RGB(0, 0, 0)
+	white         = s.RGB(255, 255, 255)
+	black         = s.RGB(0, 0, 0)
+	stripTextAttr = s.Of(s.Font(fontFamily), s.FontSize(fontSize))
+	stripBgStyle  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent))
 )
 
 // Painter 负责绘制状态条，在主线程复用同一个 mygo 渲染器渲染每一帧，
 // 避免状态条每秒重绘时反复创建和回收画布与文本系统。仅限主线程单协程使用。
 type Painter struct {
 	tester *ui.Tester
+	canvas ui.Element
 	cells  []Cell
 	look   Look
 	// width 为绘制时测得的状态条宽度（单位为 DIP）。
@@ -59,9 +63,11 @@ func (p *Painter) Draw(cells []Cell, look Look) Image {
 	h := int(math.Ceil(float64(float32(look.Height) / look.Scale)))
 	if p.tester == nil {
 		p.canvasW, p.canvasH = 4*canvasStep, h
-		p.tester = ui.NewTester(p.view, p.canvasW, h)
+		p.tester = ui.NewTester(p.view, float32(p.canvasW), float32(h))
 	}
-	// SetScale、SetSize 和 Frame 每次调用都会触发一帧渲染。
+	// Repaint 标记画布重绘以读取最新 cells 与深浅模式；
+	// SetScale、Resize 与 Frame 每次调用都会推进一帧渲染。
+	p.canvas.Repaint()
 	rendered := false
 	if look.Scale != p.scale {
 		p.scale = look.Scale
@@ -70,7 +76,7 @@ func (p *Painter) Draw(cells []Cell, look Look) Image {
 	}
 	if h != p.canvasH {
 		p.canvasH = h
-		p.tester.SetSize(p.canvasW, h)
+		p.tester.Resize(float32(p.canvasW), float32(h))
 		rendered = true
 	}
 	if !rendered {
@@ -78,17 +84,16 @@ func (p *Painter) Draw(cells []Cell, look Look) Image {
 	}
 	if fit := (int(p.width)/canvasStep + 1) * canvasStep; fit != p.canvasW {
 		p.canvasW = fit
-		p.tester.SetSize(fit, h)
+		p.canvas.Repaint()
+		p.tester.Resize(float32(fit), float32(h))
 	}
 	w := int(math.Ceil(float64(p.width * look.Scale)))
 	return toBGRA(p.tester.Image(), w, look.Height)
 }
 
-func (p *Painter) view(c *ui.Context) {
-	t := *c.Theme()
-	t.Background = ui.Transparent
-	c.SetTheme(&t)
-	ui.Column(c).Fill().Background(ui.Transparent).Draw(func(pt *ui.Painter, r ui.Rect) {
+func (p *Painter) view() {
+	ui.Current().Root().Style(s.Background(s.Transparent))
+	p.canvas = ui.Column().Style(stripBgStyle).Draw(func(pt *ui.Painter, r ui.Rect) {
 		p.width = paint(pt, r, p.cells, p.look.Dark)
 	})
 }
@@ -100,8 +105,7 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 	if dark {
 		ink = white
 	}
-	span := func(s string) ui.Span { return ui.Span{Text: s, Font: fontFamily, Size: fontSize, Color: ink} }
-	_, lineH := pt.MeasureText(0, span("8"))
+	lineH := pt.ShapeText("8", stripTextAttr, 0).Height
 	top := r.Y + (r.H-2*rowHeight)/2 + (rowHeight-lineH)/2
 	x := r.X + space
 	for col := 0; col*2 < len(cells); col++ {
@@ -110,9 +114,10 @@ func paint(pt *ui.Painter, r ui.Rect, cells []Cell, dark bool) float32 {
 			// 标签与数值合并测量：若单独测量标签，末尾空格会被忽略不计。
 			c := cells[col*2+row]
 			y := top + float32(row)*rowHeight
-			vw, _ := pt.RichText(x, y, 0, span(c.Label+c.Value))
-			sw, _ := pt.MeasureText(0, span(c.Label+c.Sample))
-			colW = max(colW, vw, sw)
+			vl := pt.ShapeText(c.Label+c.Value, stripTextAttr, 0)
+			pt.Text(vl, x, y, ink)
+			sl := pt.ShapeText(c.Label+c.Sample, stripTextAttr, 0)
+			colW = max(colW, vl.Width, sl.Width)
 		}
 		x += colW + space
 	}

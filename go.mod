@@ -3,7 +3,7 @@ module github.com/dzshzx/traffic-meter
 go 1.27.5
 
 require (
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.12
 	golang.org/x/sys v0.50.0
 )
 

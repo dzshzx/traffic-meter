@@ -5,12 +5,14 @@ import (
 	"image/png"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var (
-	iconTile = ui.RGB(0x1f, 0x6f, 0xeb)
-	iconInk  = ui.RGB(255, 255, 255)
+	iconTile    = s.RGB(0x1f, 0x6f, 0xeb)
+	iconInk     = s.RGB(255, 255, 255)
+	iconBgStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent))
 )
 
 // icons 缓存每种尺寸只绘制一次的图标，避免反复渲染和 PNG 编码。
@@ -28,11 +30,9 @@ func AppIcon(size int) []byte {
 }
 
 func drawIcon(size int) []byte {
-	img := ui.Render(func(c *ui.Context) {
-		t := *c.Theme()
-		t.Background = ui.Transparent
-		c.SetTheme(&t)
-		ui.Column(c).Fill().Background(ui.Transparent).Draw(func(pt *ui.Painter, r ui.Rect) {
+	img := ui.Render(func() {
+		ui.Current().Root().Style(s.Background(s.Transparent))
+		ui.Column().Style(iconBgStyle).Draw(func(pt *ui.Painter, r ui.Rect) {
 			inset := r.W / 32
 			tile := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
 			pt.Fill(tile, iconTile, tile.W*0.22)

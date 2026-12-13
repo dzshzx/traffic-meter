@@ -1,30 +1,32 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // miuixPalette 保存 Miuix（HyperOS）浅色与深色两套配色，与 top.yukonga.miuix.kmp 保持一致：
 // 浅色为 #F7F7F7 底配纯白圆角卡片，深色为纯黑底配 #242424 圆角卡片，主强调色为 HyperOS 蓝。
 type miuixPalette struct {
-	dark       bool
-	surface    ui.Color // 页面底色（Miuix surface）
-	card       ui.Color // 分组卡片底色（Miuix surfaceContainer）
-	inset      ui.Color // 卡片内次级底色
-	ink        ui.Color // 主文字（Miuix onSurface）
-	inkBody    ui.Color // 正文文字（Miuix onSurfaceSecondary）
-	inkMuted   ui.Color // 副标题与说明文字（Miuix onSurfaceVariantSummary）
-	inkSubtle  ui.Color // 弱提示文字（Miuix onSurfaceContainerVariant）
-	divider    ui.Color // 分隔线（Miuix dividerLine）
-	accent     ui.Color // 主题蓝填充（Miuix primary）
-	accentText ui.Color // 主题蓝文字（Miuix onTertiaryContainer）
-	accentSoft ui.Color // 主题蓝淡底容器（Miuix tertiaryContainer）
-	button     ui.Color // 次级按钮底色（Miuix secondaryVariant）
-	track      ui.Color // 分段控件轨道底色
-	indicator  ui.Color // 分段控件选中项底色
-	danger     ui.Color // 错误与红点色（Miuix error）
+	surface    s.Color // 页面底色（Miuix surface）
+	card       s.Color // 分组卡片底色（Miuix surfaceContainer）
+	inset      s.Color // 卡片内次级底色
+	ink        s.Color // 主文字（Miuix onSurface）
+	inkBody    s.Color // 正文文字（Miuix onSurfaceSecondary）
+	inkMuted   s.Color // 副标题与说明文字（Miuix onSurfaceVariantSummary）
+	inkSubtle  s.Color // 弱提示文字（Miuix onSurfaceContainerVariant）
+	divider    s.Color // 分隔线（Miuix dividerLine）
+	accent     s.Color // 主题蓝填充（Miuix primary）
+	accentText s.Color // 主题蓝文字（Miuix onTertiaryContainer）
+	accentSoft s.Color // 主题蓝淡底容器（Miuix tertiaryContainer）
+	button     s.Color // 次级按钮底色（Miuix secondaryVariant）
+	track      s.Color // 分段控件轨道底色
+	indicator  s.Color // 分段控件选中项底色
+	danger     s.Color // 错误与红点色（Miuix error）
 }
 
-func argb(v uint32) ui.Color {
-	return ui.Color{A: uint8(v >> 24), R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v)}
+func argb(v uint32) s.Color {
+	return s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), float32(uint8(v>>24))/255)
 }
 
 var (
@@ -46,7 +48,6 @@ var (
 		danger:     argb(0xFFE94634),
 	}
 	miuixDark = miuixPalette{
-		dark:       true,
 		surface:    argb(0xFF000000),
 		card:       argb(0xFF242424),
 		inset:      argb(0xFF1A1A1A),
@@ -63,7 +64,70 @@ var (
 		indicator:  argb(0xFF383838),
 		danger:     argb(0xFFF12522),
 	}
-	miuixWhite = argb(0xFFFFFFFF)
+
+	miuixSurface    = s.LightDark(miuixLight.surface, miuixDark.surface)
+	miuixCard       = s.LightDark(miuixLight.card, miuixDark.card)
+	miuixInk        = s.LightDark(miuixLight.ink, miuixDark.ink)
+	miuixInkBody    = s.LightDark(miuixLight.inkBody, miuixDark.inkBody)
+	miuixInkMuted   = s.LightDark(miuixLight.inkMuted, miuixDark.inkMuted)
+	miuixInkSubtle  = s.LightDark(miuixLight.inkSubtle, miuixDark.inkSubtle)
+	miuixAccent     = s.LightDark(miuixLight.accent, miuixDark.accent)
+	miuixAccentText = s.LightDark(miuixLight.accentText, miuixDark.accentText)
+	miuixAccentSoft = s.LightDark(miuixLight.accentSoft, miuixDark.accentSoft)
+	miuixButton     = s.LightDark(miuixLight.button, miuixDark.button)
+	miuixTrack      = s.LightDark(miuixLight.track, miuixDark.track)
+	miuixIndicator  = s.LightDark(miuixLight.indicator, miuixDark.indicator)
+	miuixDanger     = s.LightDark(miuixLight.danger, miuixDark.danger)
+	miuixWhite      = argb(0xFFFFFFFF)
+
+	miuixButtonHover     = miuixButton.Mix(miuixInk, 0.05)
+	miuixButtonPressed   = miuixButton.Mix(miuixInk, 0.1)
+	miuixButtonDisabled  = miuixButton.Alpha(float32(140) / 255)
+	miuixIndicatorShadow = s.LightDark(argb(0x18000000), s.Transparent)
+
+	miuixLightTheme = newMiuixTheme(ui.LightTheme(), miuixLight)
+	miuixDarkTheme  = newMiuixTheme(ui.DarkTheme(), miuixDark)
+
+	miuixSecondaryButtonStyle = s.Of(
+		s.Height(38),
+		s.Padding(0, 16, 0, 16),
+		s.Radius(miuixButtonRadius),
+		s.Justify(s.Center),
+		s.Align(s.Center),
+		s.Background(miuixButton),
+		s.TextColor(miuixInk),
+		s.Hover(s.Background(miuixButtonHover)),
+		s.Pressed(s.Background(miuixButtonPressed)),
+		s.Disabled(s.Background(miuixButtonDisabled), s.TextColor(miuixInkSubtle)),
+	)
+	miuixSecondaryButtonTextStyle = s.Of(
+		s.FontSize(13),
+		s.FontWeight(s.Medium),
+		s.SingleLine(true),
+	)
+	miuixSegmentedTrackStyle = s.Of(
+		s.Padding(3),
+		s.Gap(2),
+		s.Radius(12),
+		s.Background(miuixTrack),
+		s.Align(s.Stretch),
+	)
+	miuixSegmentedItemStyle = s.Of(
+		s.Padding(5, 14),
+		s.Radius(9),
+		s.TextColor(miuixInkMuted),
+		s.Hover(s.TextColor(miuixInk)),
+		s.Checked(
+			s.Background(miuixIndicator),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: miuixIndicatorShadow}),
+			s.TextColor(miuixInk),
+		),
+	)
+	miuixSegmentedTextStyle = s.Of(
+		s.FontSize(13),
+		s.FontWeight(s.Medium),
+		s.SingleLine(true),
+	)
 )
 
 const (
@@ -71,17 +135,8 @@ const (
 	miuixButtonRadius = 12
 )
 
-func miuixFor(c *ui.Context) *miuixPalette {
-	if c.Theme().Dark {
-		return &miuixDark
-	}
-	return &miuixLight
-}
-
-// applyMiuixTheme 将当前帧的 mygo 主题颜色对齐到 Miuix，确保表格、滚动条与文本选区外观一致。
-func applyMiuixTheme(c *ui.Context) *miuixPalette {
-	p := miuixFor(c)
-	t := *c.Theme()
+func newMiuixTheme(base *ui.Theme, p miuixPalette) *ui.Theme {
+	t := *base.WithAccent(p.accent)
 	t.Background = p.surface
 	t.Surface = p.card
 	t.SurfaceHover = p.button
@@ -93,56 +148,37 @@ func applyMiuixTheme(c *ui.Context) *miuixPalette {
 	t.AccentText = miuixWhite
 	t.Danger = p.danger
 	t.Radius = miuixButtonRadius
-	c.SetTheme(&t)
-	return p
+	return &t
+}
+
+// applyMiuixTheme 将当前窗口的 mygo 主题对齐到 Miuix 浅色/深色配色并随系统外观自动切换，
+// 确保表格、滚动条与文本选区外观一致。
+func applyMiuixTheme() {
+	ui.Current().SetThemes(miuixLightTheme, miuixDarkTheme)
 }
 
 // miuixSecondaryButton 绘制 Miuix 风格的灰底圆角次按钮。
-func miuixSecondaryButton(c *ui.Context, p *miuixPalette, label string, disabled bool) ui.Element {
-	fill := p.button
-	color := p.ink
-	if disabled {
-		color = p.inkSubtle
-		fill.A = 140
-	}
-	b := ui.ButtonBase(c).Height(38).Padding(0, 16, 0, 16).Radius(miuixButtonRadius).
-		Justify(ui.Center).AlignItems(ui.Center).Disabled(disabled).DimDisabled(false).
-		FocusRing(false).TextColor(color).Label(label)
-	if !disabled {
-		if b.Pressed() {
-			fill = p.button.Mix(p.ink, 0.1)
-		} else if b.Hovered() {
-			fill = p.button.Mix(p.ink, 0.05)
-		}
-	}
-	b.Background(fill)
-	b.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(500).SingleLine()
-	})
-	return b
+func miuixSecondaryButton[D ui.BoolValue](label string, disabled D) ui.Element {
+	return ui.ButtonBase().
+		Disabled(disabled).
+		DimDisabled(false).
+		FocusRing(false).
+		Label(label).
+		Style(miuixSecondaryButtonStyle).
+		Children(func() {
+			ui.Text(label).Style(miuixSecondaryButtonTextStyle)
+		})
 }
 
 // miuixSegmented 绘制 Miuix 风格的分段切换器（圆角轨道 + 浮起卡片滑块）。
-func miuixSegmented(c *ui.Context, p *miuixPalette, key, label string, selected *int, names ...string) bool {
-	parts := ui.SegmentedBase(c.Key(key), selected, len(names))
-	track := parts.Track.Label(label).Padding(3).Gap(2).Radius(12).Background(p.track).AlignItems(ui.Stretch)
-	track.Children(func() {
-		for i, name := range names {
-			seg := parts.Segment(i).Label(name).Padding(5, 14).Radius(9).FocusRing(false)
-			color := p.inkMuted
-			if i == *selected {
-				seg.Background(p.indicator)
-				if !p.dark {
-					seg.Shadow(0, 1, 3, 0, argb(0x18000000))
-				}
-				color = p.ink
-			} else if seg.Hovered() {
-				color = p.ink
-			}
-			seg.Children(func() {
-				ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(color).SingleLine()
+func miuixSegmented(label string, selected *ui.Signal[int], names ...string) ui.Element {
+	parts := ui.SegmentedBase(selected)
+	parts.Group.Label(label).Style(miuixSegmentedTrackStyle).Children(func() {
+		for _, name := range names {
+			parts.Segment().Label(name).FocusRing(false).Style(miuixSegmentedItemStyle).Children(func() {
+				ui.Text(name).Style(miuixSegmentedTextStyle)
 			})
 		}
 	})
-	return track.Changed()
+	return parts.Group
 }

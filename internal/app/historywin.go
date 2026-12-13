@@ -17,11 +17,14 @@ import (
 type historyWindow struct {
 	a     *app
 	win   *mygo.Window
-	state historyViewState
+	state *historyViewState
 }
 
 func newHistoryWindow(a *app) *historyWindow {
-	h := &historyWindow{a: a, state: historyViewState{period: slices.Index(history.Periods, a.settings.Period)}}
+	h := &historyWindow{
+		a:     a,
+		state: newHistoryViewState(slices.Index(history.Periods, a.settings.Period)),
+	}
 	h.recompute()
 	h.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "历史流量 - Traffic Meter",
@@ -45,36 +48,36 @@ func (h *historyWindow) show() {
 
 // refresh 取含今日在内的最新流量刷新列表。仅限主线程调用。
 func (h *historyWindow) refresh() {
-	h.recompute()
-	h.win.Invalidate()
+	h.win.Update(h.recompute)
 }
 
 func (h *historyWindow) recompute() {
 	days := h.a.store.Days()
-	h.state.rows = history.Group(days, history.Periods[h.state.period], h.a.settings.WeekStartsSunday)
-	h.state.most = 0
-	for _, r := range h.state.rows {
-		h.state.most = max(h.state.most, r.Total())
+	rows := history.Group(days, history.Periods[h.state.period.Peek()], h.a.settings.WeekStartsSunday)
+	var most uint64
+	for _, r := range rows {
+		most = max(most, r.Total())
 	}
-	if len(days) == 0 {
-		h.state.summary = "还没有记录"
-		return
+	summary := "还没有记录"
+	if len(days) > 0 {
+		var up, down uint64
+		for _, d := range days {
+			up += d.Up
+			down += d.Down
+		}
+		summary = fmt.Sprintf("自 %s 起共 %d 天　上传 %s　下载 %s　合计 %s",
+			days[0].Date, len(days), format.Amount(up), format.Amount(down), format.Amount(up+down))
 	}
-	var up, down uint64
-	for _, d := range days {
-		up += d.Up
-		down += d.Down
-	}
-	h.state.summary = fmt.Sprintf("自 %s 起共 %d 天　上传 %s　下载 %s　合计 %s",
-		days[0].Date, len(days), format.Amount(up), format.Amount(down), format.Amount(up+down))
+	h.state.rows.Set(rows)
+	h.state.most.Set(most)
+	h.state.summary.Set(summary)
 }
 
-func (h *historyWindow) view(c *ui.Context) {
-	buildHistoryView(c, &h.state, func(period int) {
-		h.state.period = period
-		h.recompute()
+func (h *historyWindow) view() {
+	buildHistoryView(h.state, func(period int) {
 		s := h.a.settings
 		s.Period = history.Periods[period]
 		h.a.setSettings(s)
+		h.recompute()
 	})
 }

@@ -10,16 +10,24 @@ import (
 
 // updateWindow 展示发现的新版本信息、更新说明以及下载校验安装进度。
 type updateWindow struct {
-	a    *app
-	win  *mygo.Window
-	snap updater.Snapshot
+	a     *app
+	win   *mygo.Window
+	state *ui.Signal[updateViewState]
 }
 
 func newUpdateWindow(a *app, snap updater.Snapshot) *updateWindow {
-	u := &updateWindow{a: a, snap: snap}
+	u := &updateWindow{
+		a:     a,
+		state: ui.NewSignal(updateStateFromSnapshot(snap)),
+	}
+	actions := updateActions{
+		OnStart: a.updater.StartDownloadAndInstall,
+		OnSkip:  a.skipUpdate,
+		OnLater: a.dismissUpdate,
+	}
 	u.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "检查更新 - Traffic Meter",
-		Content:        ui.View(u.view),
+		Content:        ui.View(func() { buildUpdateView(u.state, actions) }),
 		Width:          updateWinWidth,
 		Height:         updateWinHeight,
 		MinWidth:       updateWinWidth,
@@ -39,21 +47,21 @@ func (u *updateWindow) show() {
 		u.win.Restore()
 	}
 	u.win.Focus()
-	u.win.Invalidate()
 }
 
 func (u *updateWindow) refresh(snap updater.Snapshot) {
-	u.snap = snap
-	u.win.Invalidate()
+	next := updateStateFromSnapshot(snap)
+	u.win.Update(func() {
+		u.state.Set(next)
+	})
 }
 
 func (u *updateWindow) close() {
 	u.win.Close()
 }
 
-func (u *updateWindow) view(c *ui.Context) {
-	snap := u.snap
-	m := updateViewModel{
+func updateStateFromSnapshot(snap updater.Snapshot) updateViewState {
+	return updateViewState{
 		CurrentVersion: snap.CurrentVersion,
 		LatestVersion:  snap.LatestVersion,
 		PublishedAt:    snap.PublishedAt,
@@ -62,11 +70,7 @@ func (u *updateWindow) view(c *ui.Context) {
 		Progress:       snap.Progress,
 		ProgressText:   snap.ProgressText,
 		ErrorText:      snap.ErrorText,
-		OnStart:        u.a.updater.StartDownloadAndInstall,
-		OnSkip:         u.a.skipUpdate,
-		OnLater:        u.a.dismissUpdate,
 	}
-	buildUpdateView(c, &m)
 }
 
 func mapUpdatePhase(s updater.State) updatePhase {
