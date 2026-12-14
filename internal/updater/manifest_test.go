@@ -161,13 +161,21 @@ func TestFetchManifestPrecedenceAndConflict(t *testing.T) {
 
 func TestFetchManifestAuthoritativeEarlyCancel(t *testing.T) {
 	mAuth := sampleManifest("0.2.0", testHashA)
+	mirrorStarted := make(chan struct{})
 	mirrorCanceled := make(chan struct{}, 1)
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth-ok":
+			// 等镜像端收到请求，避免客户端在请求到达前就已成功取消。
+			select {
+			case <-mirrorStarted:
+			case <-r.Context().Done():
+				return
+			}
 			_ = json.NewEncoder(w).Encode(mAuth)
 		case "/mirror-hang":
+			close(mirrorStarted)
 			<-r.Context().Done()
 			mirrorCanceled <- struct{}{}
 		default:
