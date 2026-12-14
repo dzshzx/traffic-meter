@@ -184,7 +184,9 @@ func TestFetchManifestAuthoritativeEarlyCancel(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := FetchManifest(context.Background(), srv.Client(), "0.1.0", []ManifestSource{
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	got, err := FetchManifest(ctx, srv.Client(), "0.1.0", []ManifestSource{
 		{URL: srv.URL + "/auth-ok", Authoritative: true},
 		{URL: srv.URL + "/mirror-hang"},
 	})
@@ -193,8 +195,10 @@ func TestFetchManifestAuthoritativeEarlyCancel(t *testing.T) {
 	}
 	select {
 	case <-mirrorCanceled:
-	case <-time.After(3 * time.Second):
-		t.Fatal("权威源已返回有效结果，但挂起的镜像请求未被及时取消")
+	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
+		t.Fatal("未在父上下文到期前返回权威源结果并取消镜像请求")
 	}
 }
 
