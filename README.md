@@ -21,7 +21,6 @@ Windows 任务栏网速与硬件监视器，Go + mygo 编写，兼容 TrafficMon
 
 ```bash
 go tool mygo build -platform windows/amd64 -skip-installer
-bash scripts/check.sh
 ```
 
 ## 文档索引
