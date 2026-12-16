@@ -40,7 +40,7 @@ bash scripts/check.sh
 
 ### 外观预览
 
-修改任务栏状态条或 Miuix 窗口视觉样式前，可生成 PNG 预览图用于确认：
+修改任务栏状态条或 Miuix 窗口视觉样式前，须生成 PNG 预览图并交维护者确认：
 
 ```bash
 TRAFFICMETER_PREVIEW_DIR=<dir> go test ./internal/strip ./internal/app
